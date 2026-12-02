@@ -17,6 +17,8 @@ import { DATABASE_VERSION, dbConfig, openDatabase } from './config/db';
  *  - suppliers              Product suppliers
  *  - purchase_orders        Purchase orders placed to suppliers
  *  - purchase_order_items   Line items belonging to a purchase order
+ *  - sales                  Buy & sell transactions (cash/credit)
+ *  - sale_items             Line items belonging to a sale
  */
 
 export const CREATE_USERS_TABLE = `
@@ -90,6 +92,7 @@ CREATE TABLE IF NOT EXISTS products (
   product_name  TEXT    NOT NULL,
   barcode       TEXT,
   description   TEXT,
+  image_uri     TEXT,
   cost_price    REAL    NOT NULL DEFAULT 0,
   selling_price REAL    NOT NULL DEFAULT 0,
   unit          TEXT    NOT NULL DEFAULT 'pc',
@@ -167,6 +170,41 @@ CREATE TABLE IF NOT EXISTS purchase_order_items (
 );
 `;
 
+/* ------------------------------------------------------------------ *
+ * Buy & Sell transactions module
+ * ------------------------------------------------------------------ */
+
+export const CREATE_SALES_TABLE = `
+CREATE TABLE IF NOT EXISTS sales (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  transaction_number TEXT    NOT NULL UNIQUE,
+  transaction_date   TEXT    NOT NULL DEFAULT (datetime('now')),
+  sale_type          TEXT    NOT NULL DEFAULT 'CASH' CHECK (sale_type IN ('CASH', 'CREDIT')),
+  payment_status     TEXT    NOT NULL DEFAULT 'PAID' CHECK (payment_status IN ('UNPAID', 'PARTIAL', 'PAID')),
+  subtotal           REAL    NOT NULL DEFAULT 0,
+  discount           REAL    NOT NULL DEFAULT 0,
+  total_amount       REAL    NOT NULL DEFAULT 0,
+  created_by         INTEGER,
+  remarks            TEXT,
+  created_at         TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+);
+`;
+
+export const CREATE_SALE_ITEMS_TABLE = `
+CREATE TABLE IF NOT EXISTS sale_items (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id      INTEGER NOT NULL,
+  product_id   INTEGER,
+  product_name TEXT    NOT NULL,
+  quantity     REAL    NOT NULL,
+  unit_price   REAL    NOT NULL DEFAULT 0,
+  subtotal     REAL    NOT NULL DEFAULT 0,
+  FOREIGN KEY (sale_id) REFERENCES sales (id) ON DELETE CASCADE,
+  FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE SET NULL
+);
+`;
+
 const SCHEMA_STATEMENTS = [
   CREATE_USERS_TABLE,
   CREATE_CUSTOMERS_TABLE,
@@ -179,6 +217,8 @@ const SCHEMA_STATEMENTS = [
   CREATE_SUPPLIERS_TABLE,
   CREATE_PURCHASE_ORDERS_TABLE,
   CREATE_PURCHASE_ORDER_ITEMS_TABLE,
+  CREATE_SALES_TABLE,
+  CREATE_SALE_ITEMS_TABLE,
 ];
 
 let dbInstance: SQLiteDatabase | null = null;
@@ -212,12 +252,38 @@ export async function initializeDatabase(): Promise<SQLiteDatabase> {
     await db.execAsync(statement);
   }
 
+  // Lightweight migrations for columns added after the first release.
+  // `CREATE TABLE IF NOT EXISTS` won't alter existing tables, so new
+  // columns are added here guarded by a column check.
+  await ensureColumn(db, 'products', 'image_uri', 'TEXT');
+
   // PRAGMA statements do not support bind parameters, so the (trusted,
   // numeric) version constant is inlined directly.
   await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION};`);
 
   dbInstance = db;
   return db;
+}
+
+/**
+ * Adds a column to a table if it does not already exist.
+ * `definition` is a trusted SQL fragment (e.g. "TEXT").
+ */
+async function ensureColumn(
+  db: SQLiteDatabase,
+  table: string,
+  column: string,
+  definition: string
+): Promise<void> {
+  const rows = await db.getAllAsync<{ name: string }>(
+    `PRAGMA table_info(${table})`
+  );
+  const exists = rows.some((row) => row.name === column);
+  if (!exists) {
+    await db.execAsync(
+      `ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`
+    );
+  }
 }
 
 /**

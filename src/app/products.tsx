@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -12,6 +13,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import * as ImagePicker from "expo-image-picker";
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
@@ -364,9 +366,17 @@ function ProductRow({
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
       <View style={styles.productAvatar}>
-        <ThemedText type="subtitle" style={styles.productAvatarText}>
-          {product.product_name.charAt(0).toUpperCase()}
-        </ThemedText>
+        {product.image_uri ? (
+          <Image
+            source={{ uri: product.image_uri }}
+            style={styles.productAvatarImg}
+            resizeMode="cover"
+          />
+        ) : (
+          <ThemedText type="subtitle" style={styles.productAvatarText}>
+            {product.product_name.charAt(0).toUpperCase()}
+          </ThemedText>
+        )}
       </View>
 
       <View style={styles.rowMiddle}>
@@ -587,6 +597,7 @@ function ProductFormModal({
   const [sellingPrice, setSellingPrice] = useState("");
   const [unit, setUnit] = useState("pc");
   const [reorder, setReorder] = useState("");
+  const [imageUri, setImageUri] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [initializedFor, setInitializedFor] = useState<number | null>(null);
@@ -601,7 +612,62 @@ function ProductFormModal({
     setSellingPrice(product ? String(product.selling_price) : "");
     setUnit(product?.unit ?? "pc");
     setReorder("");
+    setImageUri(product?.image_uri ?? null);
     setError(null);
+  }
+
+  async function pickImageFromLibrary() {
+    setError(null);
+    const permission =
+      await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Permission required",
+        "Permission to access your photos is required.",
+      );
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets.length > 0) {
+      setImageUri(result.assets[0].uri);
+    }
+  }
+
+  async function takePhoto() {
+    setError(null);
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Permission required",
+        "Permission to access your camera is required.",
+      );
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets.length > 0) {
+      setImageUri(result.assets[0].uri);
+    }
+  }
+
+  function confirmRemoveImage() {
+    Alert.alert("Remove image", "Remove this product image?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: () => setImageUri(null),
+      },
+    ]);
   }
 
   async function handleSave() {
@@ -616,6 +682,7 @@ function ProductFormModal({
         const res = await routes.products.update(product.id, {
           product_name: name.trim(),
           barcode: barcode.trim() || null,
+          image_uri: imageUri,
           cost_price: parseFloat(costPrice) || 0,
           selling_price: parseFloat(sellingPrice) || 0,
           unit: unit.trim() || "pc",
@@ -638,6 +705,7 @@ function ProductFormModal({
         const res = await routes.products.create({
           product_name: name.trim(),
           barcode: barcode.trim() || null,
+          image_uri: imageUri,
           cost_price: parseFloat(costPrice) || 0,
           selling_price: parseFloat(sellingPrice) || 0,
           unit: unit.trim() || "pc",
@@ -671,6 +739,56 @@ function ProductFormModal({
         <ModalHeader title={product ? "Edit Product" : "Add Product"} />
         <SafeAreaView style={[styles.flex, styles.sheet]} edges={["bottom"]}>
           <ScrollView contentContainerStyle={styles.formContent}>
+            <Field label="Product image">
+              <View style={styles.imagePickerRow}>
+                <View style={styles.imagePreview}>
+                  {imageUri ? (
+                    <Image
+                      source={{ uri: imageUri }}
+                      style={styles.imagePreviewImg}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <ThemedText style={styles.imagePlaceholder}>📷</ThemedText>
+                  )}
+                </View>
+                <View style={styles.imageActions}>
+                  <Pressable
+                    onPress={takePhoto}
+                    style={({ pressed }) => [
+                      styles.imageActionButton,
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                      Take photo
+                    </ThemedText>
+                  </Pressable>
+                  <Pressable
+                    onPress={pickImageFromLibrary}
+                    style={({ pressed }) => [
+                      styles.imageActionButton,
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                      Upload
+                    </ThemedText>
+                  </Pressable>
+                  {imageUri ? (
+                    <Pressable
+                      onPress={confirmRemoveImage}
+                      style={({ pressed }) => [
+                        styles.imageActionButton,
+                        pressed && styles.pressed,
+                      ]}>
+                      <ThemedText type="smallBold" style={{ color: RED }}>
+                        Remove
+                      </ThemedText>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            </Field>
+
             <Field label="Product name">
               <TextInput
                 style={inputStyle(theme)}
@@ -1122,7 +1240,9 @@ const styles = StyleSheet.create({
     backgroundColor: BRAND_LAVENDER,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
+  productAvatarImg: { width: "100%", height: "100%" },
   productAvatarText: { color: BRAND_PURPLE, fontWeight: "800" },
   productName: { color: INK, fontSize: 16 },
   productPrice: { color: INK, fontSize: 16, fontWeight: "800" },
@@ -1181,6 +1301,27 @@ const styles = StyleSheet.create({
   // Modals
   formContent: { padding: 20, gap: 12 },
   twoCol: { flexDirection: "row", gap: 12 },
+  imagePickerRow: { flexDirection: "row", gap: 14, alignItems: "center" },
+  imagePreview: {
+    width: 96,
+    height: 96,
+    borderRadius: 16,
+    backgroundColor: BRAND_LAVENDER,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  imagePreviewImg: { width: "100%", height: "100%" },
+  imagePlaceholder: { fontSize: 30 },
+  imageActions: { flex: 1, gap: 8 },
+  imageActionButton: {
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#D8CCF0",
+    backgroundColor: "#FBFAFE",
+    alignItems: "center",
+  },
   field: { gap: 6 },
   fieldLabel: { color: INK, marginTop: 4 },
   input: {

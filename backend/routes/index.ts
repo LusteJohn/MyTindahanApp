@@ -18,6 +18,8 @@ import * as movements from '../controllers/inventoryMovementController';
 import * as suppliers from '../controllers/supplierController';
 import * as purchaseOrders from '../controllers/purchaseOrderController';
 import * as purchaseOrderItems from '../controllers/purchaseOrderItemController';
+import * as sales from '../controllers/saleController';
+import * as saleItems from '../controllers/saleItemController';
 
 export const userRoutes = {
   list: () => users.listUsers(),
@@ -135,6 +137,29 @@ export const purchaseOrderItemRoutes = {
   remove: (id: number) => purchaseOrderItems.deleteItem(id),
 };
 
+export const saleRoutes = {
+  list: () => sales.listSales(),
+  get: (id: number) => sales.getSale(id),
+  getWithItems: (id: number) => sales.getSaleWithItems(id),
+  // Records a full sale atomically: items + stock deduction + OUT movements.
+  checkout: (input: Parameters<typeof sales.checkout>[0]) => sales.checkout(input),
+  create: (input: Parameters<typeof sales.addSale>[0]) => sales.addSale(input),
+  update: (id: number, input: Parameters<typeof sales.editSale>[1]) =>
+    sales.editSale(id, input),
+  remove: (id: number) => sales.deleteSale(id),
+};
+
+export const saleItemRoutes = {
+  list: () => saleItems.listItems(),
+  listBySale: (saleId: number) => saleItems.listItemsBySale(saleId),
+  get: (id: number) => saleItems.getItem(id),
+  create: (input: Parameters<typeof saleItems.addItem>[0]) =>
+    saleItems.addItem(input),
+  update: (id: number, input: Parameters<typeof saleItems.editItem>[1]) =>
+    saleItems.editItem(id, input),
+  remove: (id: number) => saleItems.deleteItem(id),
+};
+
 /**
  * Single entry point grouping every route namespace.
  * Import this to reach the whole backend from one place.
@@ -151,6 +176,8 @@ export const routes = {
   suppliers: supplierRoutes,
   purchaseOrders: purchaseOrderRoutes,
   purchaseOrderItems: purchaseOrderItemRoutes,
+  sales: saleRoutes,
+  saleItems: saleItemRoutes,
 } as const;
 
 export type Routes = typeof routes;

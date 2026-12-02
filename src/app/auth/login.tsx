@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -6,15 +6,14 @@ import {
   Pressable,
   StyleSheet,
   TextInput,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { router } from "expo-router";
 
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
-import { routes } from '@backend/routes';
+import { ThemedText } from "@/components/themed-text";
+import { MaxContentWidth } from "@/constants/theme";
+import { routes } from "@backend/routes";
 
 /**
  * Login screen for the sari-sari store app.
@@ -25,15 +24,24 @@ import { routes } from '@backend/routes';
  *
  *   username: owner
  *   password: owner123
+ *
+ * UI follows the same MySariStore design language as products.tsx:
+ * dark purple header, rounded white sheet, lavender accents.
  */
 
+const BRAND_PURPLE = "#4B1FA8";
+const BRAND_DARK = "#24145F";
+const BRAND_LAVENDER = "#F1ECFA";
+const SURFACE = "#FFFFFF";
+const INK = "#1E1637";
+const MUTED = "#7B7590";
+const SHEET_RADIUS = 28;
+
 export default function LoginScreen() {
-  const theme = useTheme();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loggedInAs, setLoggedInAs] = useState<string | null>(null);
 
   async function handleLogin() {
     setError(null);
@@ -41,9 +49,8 @@ export default function LoginScreen() {
     try {
       const result = await routes.users.authenticate({ username, password });
       if (result.ok) {
-        setLoggedInAs(result.data.name);
-        // Navigate to the products management screen after a successful login.
-        router.replace('/products');
+        // Navigate to the home dashboard after a successful login.
+        router.replace("/home");
       } else {
         setError(result.error);
       }
@@ -55,157 +62,154 @@ export default function LoginScreen() {
   }
 
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.inner}>
-          <ThemedView style={styles.hero}>
-            <ThemedText type="title" style={styles.title}>
-              MyTindahan
-            </ThemedText>
-            <ThemedText themeColor="textSecondary">Sari-Sari Store</ThemedText>
-          </ThemedView>
-
-          {loggedInAs ? (
-            <ThemedView type="backgroundElement" style={styles.card}>
-              <ThemedText type="smallBold">Welcome, {loggedInAs}!</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                You are now signed in as the store owner.
-              </ThemedText>
-            </ThemedView>
-          ) : (
-            <ThemedView type="backgroundElement" style={styles.card}>
-              <ThemedText type="small" style={styles.label}>
-                Username
-              </ThemedText>
-              <TextInput
-                style={[
-                  styles.input,
-                  { color: theme.text, borderColor: theme.backgroundSelected },
-                ]}
-                value={username}
-                onChangeText={setUsername}
-                placeholder="owner"
-                placeholderTextColor={theme.textSecondary}
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!loading}
-              />
-
-              <ThemedText type="small" style={styles.label}>
-                Password
-              </ThemedText>
-              <TextInput
-                style={[
-                  styles.input,
-                  { color: theme.text, borderColor: theme.backgroundSelected },
-                ]}
-                value={password}
-                onChangeText={setPassword}
-                placeholder="••••••••"
-                placeholderTextColor={theme.textSecondary}
-                secureTextEntry
-                editable={!loading}
-                onSubmitEditing={handleLogin}
-                returnKeyType="go"
-              />
-
-              {error ? (
-                <ThemedText type="small" style={styles.error}>
-                  {error}
-                </ThemedText>
-              ) : null}
-
-              <Pressable
-                onPress={handleLogin}
-                disabled={loading}
-                style={({ pressed }) => [
-                  styles.button,
-                  { backgroundColor: theme.text },
-                  (pressed || loading) && styles.buttonPressed,
-                ]}>
-                {loading ? (
-                  <ActivityIndicator color={theme.background} />
-                ) : (
-                  <ThemedText
-                    type="smallBold"
-                    style={{ color: theme.background }}>
-                    Log in
-                  </ThemedText>
-                )}
-              </Pressable>
-
-              <ThemedText
-                type="small"
-                themeColor="textSecondary"
-                style={styles.hint}>
-                Default owner: <ThemedText type="code">owner</ThemedText> /{' '}
-                <ThemedText type="code">owner123</ThemedText>
-              </ThemedText>
-            </ThemedView>
-          )}
-        </KeyboardAvoidingView>
+    <View style={styles.container}>
+      {/* Dark purple header area */}
+      <SafeAreaView edges={["top"]} style={styles.headerSafe}>
+        <View style={styles.header}>
+          <ThemedText style={styles.brandSmall}>MyTindahan</ThemedText>
+          <ThemedText type="subtitle" style={styles.headerTitle}>
+            Sari-Sari Store
+          </ThemedText>
+          <ThemedText style={styles.headerSubtitle}>
+            Sign in to manage your store
+          </ThemedText>
+        </View>
       </SafeAreaView>
-    </ThemedView>
+
+      {/* Rounded white sheet */}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.sheetWrap}>
+        <View style={styles.sheet}>
+          <View style={styles.logoBadge}>
+            <ThemedText style={styles.logoText}>🏪</ThemedText>
+          </View>
+
+          <ThemedText type="small" style={styles.label}>
+            Username
+          </ThemedText>
+          <TextInput
+            style={styles.input}
+            value={username}
+            onChangeText={setUsername}
+            placeholder="owner"
+            placeholderTextColor="#8B849A"
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!loading}
+          />
+
+          <ThemedText type="small" style={styles.label}>
+            Password
+          </ThemedText>
+          <TextInput
+            style={styles.input}
+            value={password}
+            onChangeText={setPassword}
+            placeholder="••••••••"
+            placeholderTextColor="#8B849A"
+            secureTextEntry
+            editable={!loading}
+            onSubmitEditing={handleLogin}
+            returnKeyType="go"
+          />
+
+          {error ? (
+            <ThemedText type="small" style={styles.errorText}>
+              {error}
+            </ThemedText>
+          ) : null}
+
+          <Pressable
+            onPress={handleLogin}
+            disabled={loading}
+            style={({ pressed }) => [
+              styles.button,
+              pressed && styles.pressed,
+            ]}>
+            {loading ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <ThemedText type="smallBold" style={styles.buttonText}>
+                Log in
+              </ThemedText>
+            )}
+          </Pressable>
+
+          <ThemedText type="small" style={styles.hint}>
+            Default owner: <ThemedText type="code">owner</ThemedText> /{" "}
+            <ThemedText type="code">owner123</ThemedText>
+          </ThemedText>
+        </View>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1, backgroundColor: SURFACE },
+  headerSafe: { backgroundColor: BRAND_DARK },
+  header: {
+    paddingHorizontal: 24,
+    paddingTop: 28,
+    paddingBottom: 54,
+    backgroundColor: BRAND_DARK,
+    gap: 4,
   },
-  safeArea: {
+  brandSmall: { color: "rgba(255,255,255,0.7)", fontSize: 13, fontWeight: "600" },
+  headerTitle: { color: "#FFFFFF", fontSize: 30, fontWeight: "800" },
+  headerSubtitle: { color: "rgba(255,255,255,0.75)", fontSize: 14 },
+
+  sheetWrap: { flex: 1 },
+  sheet: {
     flex: 1,
-  },
-  inner: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingBottom: BottomTabInset + Spacing.three,
+    marginTop: -30,
+    backgroundColor: SURFACE,
+    borderTopLeftRadius: SHEET_RADIUS,
+    borderTopRightRadius: SHEET_RADIUS,
+    paddingHorizontal: 24,
+    paddingTop: 28,
     maxWidth: MaxContentWidth,
-    width: '100%',
-    alignSelf: 'center',
+    width: "100%",
+    alignSelf: "center",
   },
-  hero: {
-    alignItems: 'center',
-    gap: Spacing.one,
-    marginBottom: Spacing.five,
+  logoBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    backgroundColor: BRAND_LAVENDER,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 20,
   },
-  title: {
-    textAlign: 'center',
-  },
-  card: {
-    gap: Spacing.two,
-    padding: Spacing.four,
-    borderRadius: Spacing.four,
-  },
-  label: {
-    marginTop: Spacing.two,
-  },
+  logoText: { fontSize: 32 },
+
+  label: { color: INK, marginTop: 12, marginBottom: 6 },
   input: {
     borderWidth: 1,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    borderColor: "#E4DCEE",
+    backgroundColor: "#FBFAFE",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     fontSize: 16,
+    color: INK,
   },
-  error: {
-    color: '#d32f2f',
-    marginTop: Spacing.one,
-  },
+  errorText: { color: "#c0392b", marginTop: 12 },
   button: {
-    marginTop: Spacing.three,
-    paddingVertical: Spacing.three,
-    borderRadius: Spacing.two,
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginTop: 24,
+    paddingVertical: 16,
+    borderRadius: 14,
+    backgroundColor: BRAND_PURPLE,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: BRAND_PURPLE,
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 5,
   },
-  buttonPressed: {
-    opacity: 0.8,
-  },
-  hint: {
-    marginTop: Spacing.two,
-    textAlign: 'center',
-  },
+  buttonText: { color: "#FFFFFF", fontSize: 16 },
+  pressed: { opacity: 0.7 },
+  hint: { color: MUTED, marginTop: 18, textAlign: "center" },
 });
