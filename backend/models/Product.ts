@@ -11,6 +11,7 @@ export interface Product {
   product_name: string;
   barcode: string | null;
   description: string | null;
+  image_uri: string | null;
   cost_price: number;
   selling_price: number;
   unit: string;
@@ -24,6 +25,7 @@ export interface NewProduct {
   product_name: string;
   barcode?: string | null;
   description?: string | null;
+  image_uri?: string | null;
   cost_price?: number;
   selling_price?: number;
   unit?: string;
@@ -35,6 +37,7 @@ export interface UpdateProduct {
   product_name?: string;
   barcode?: string | null;
   description?: string | null;
+  image_uri?: string | null;
   cost_price?: number;
   selling_price?: number;
   unit?: string;

@@ -9,3 +9,5 @@ export * as inventoryMovementService from './inventoryMovementService';
 export * as supplierService from './supplierService';
 export * as purchaseOrderService from './purchaseOrderService';
 export * as purchaseOrderItemService from './purchaseOrderItemService';
+export * as saleService from './saleService';
+export * as saleItemService from './saleItemService';

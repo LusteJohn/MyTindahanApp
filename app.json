@@ -35,7 +35,14 @@
         }
       ],
       "expo-sqlite",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow MyTindahanApp to access your photos so you can add product images.",
+          "cameraPermission": "Allow MyTindahanApp to use your camera to take product photos."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

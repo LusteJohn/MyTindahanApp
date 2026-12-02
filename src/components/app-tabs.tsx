@@ -2,7 +2,7 @@ import { NativeTabs } from "expo-router/native-tabs";
 
 /**
  * Bottom navigation following the MySariStore prototype:
- * Home · Products · Sales · Utang · More
+ * Home · Products · Explore
  * White bar, purple active icon + label, muted gray for inactive tabs.
  */
 
@@ -23,7 +23,7 @@ export default function AppTabs() {
         selected: { color: BRAND_PURPLE, fontSize: 11, fontWeight: "700" },
       }}
     >
-      <NativeTabs.Trigger name="index">
+      <NativeTabs.Trigger name="home">
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
           sf={{ default: "house", selected: "house.fill" }}
@@ -39,27 +39,11 @@ export default function AppTabs() {
         />
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="sales">
-        <NativeTabs.Trigger.Label>Sales</NativeTabs.Trigger.Label>
+      <NativeTabs.Trigger name="explore">
+        <NativeTabs.Trigger.Label>Explore</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
-          sf={{ default: "cart", selected: "cart.fill" }}
-          md="shopping_cart"
-        />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="utang">
-        <NativeTabs.Trigger.Label>Utang</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          sf={{ default: "person.2", selected: "person.2.fill" }}
-          md="handshake"
-        />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="more">
-        <NativeTabs.Trigger.Label>More</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          sf={{ default: "line.3.horizontal", selected: "line.3.horizontal" }}
-          md="menu"
+          sf={{ default: "safari", selected: "safari.fill" }}
+          md="explore"
         />
       </NativeTabs.Trigger>
     </NativeTabs>

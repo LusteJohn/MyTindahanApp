@@ -39,13 +39,14 @@ export async function create(product: NewProduct): Promise<number> {
   const db = await getDatabase();
   const result = await db.runAsync(
     `INSERT INTO ${TABLES.products}
-       (category_id, product_name, barcode, description, cost_price, selling_price, unit, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (category_id, product_name, barcode, description, image_uri, cost_price, selling_price, unit, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       product.category_id ?? null,
       product.product_name,
       product.barcode ?? null,
       product.description ?? null,
+      product.image_uri ?? null,
       product.cost_price ?? 0,
       product.selling_price ?? 0,
       product.unit ?? 'pc',
@@ -63,6 +64,7 @@ export async function update(id: number, product: UpdateProduct): Promise<void> 
            product_name = ?,
            barcode = ?,
            description = ?,
+           image_uri = ?,
            cost_price = ?,
            selling_price = ?,
            unit = ?,
@@ -74,6 +76,7 @@ export async function update(id: number, product: UpdateProduct): Promise<void> 
       product.product_name ?? '',
       product.barcode ?? null,
       product.description ?? null,
+      product.image_uri ?? null,
       product.cost_price ?? 0,
       product.selling_price ?? 0,
       product.unit ?? 'pc',

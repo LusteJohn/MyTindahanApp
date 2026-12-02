@@ -60,6 +60,19 @@ export type {
   UpdatePurchaseOrderItem,
 } from './PurchaseOrderItem';
 export type {
+  Sale,
+  NewSale,
+  UpdateSale,
+  SaleType,
+  PaymentStatus,
+  SaleWithItems,
+} from './Sale';
+export type {
+  SaleItem,
+  NewSaleItem,
+  UpdateSaleItem,
+} from './SaleItem';
+export type {
   CustomerWithGroups,
   CustomerGroupWithCustomers,
   CustomerGroupMemberDetail,
