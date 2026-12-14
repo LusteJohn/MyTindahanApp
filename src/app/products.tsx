@@ -24,6 +24,11 @@ import {
   StoreColors,
 } from "@/constants/theme";
 import { StoreHeader } from "@/components/store-header";
+import {
+  PRODUCT_CATALOG_IMAGES,
+  PRODUCT_IMAGE_CATEGORIES,
+  resolveProductImageSource,
+} from "@/constants/product-images";
 import type {
   InventoryMovement,
   MovementType,
@@ -404,6 +409,7 @@ function ProductRow({
   const reorder = details?.inventory?.reorder_level ?? 0;
   const isOut = details ? !details.in_stock : false;
   const lowOrOut = details ? isOut || details.low_stock : false;
+  const imageSource = resolveProductImageSource(product.image_uri);
 
   return (
     <View style={styles.productCard}>
@@ -413,9 +419,9 @@ function ProductRow({
         style={({ pressed }) => pressed && styles.rowPressed}
       >
         <View style={styles.productPhoto}>
-          {product.image_uri ? (
+          {imageSource ? (
             <Image
-              source={{ uri: product.image_uri }}
+              source={imageSource}
               style={styles.productAvatarImg}
               resizeMode="cover"
             />
@@ -637,6 +643,10 @@ function ProductFormModal({
   const [unit, setUnit] = useState("pc");
   const [reorder, setReorder] = useState("");
   const [imageUri, setImageUri] = useState<string | null>(null);
+  const [catalogVisible, setCatalogVisible] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogCategory, setCatalogCategory] =
+    useState<(typeof PRODUCT_IMAGE_CATEGORIES)[number]>("All");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [initializedFor, setInitializedFor] = useState<number | null>(null);
@@ -652,8 +662,25 @@ function ProductFormModal({
     setUnit(product?.unit ?? "pc");
     setReorder("");
     setImageUri(product?.image_uri ?? null);
+    setCatalogVisible(false);
+    setCatalogSearch("");
+    setCatalogCategory("All");
     setError(null);
   }
+
+  const filteredCatalogImages = PRODUCT_CATALOG_IMAGES.filter((image) => {
+    const matchesCategory =
+      catalogCategory === "All" || image.category === catalogCategory;
+    const matchesSearch = image.name
+      .toLowerCase()
+      .includes(catalogSearch.trim().toLowerCase());
+    return matchesCategory && matchesSearch;
+  }).sort(
+    (first, second) =>
+      first.category.localeCompare(second.category) ||
+      first.name.localeCompare(second.name),
+  );
+  const imageSource = resolveProductImageSource(imageUri);
 
   async function pickImageFromLibrary() {
     setError(null);
@@ -781,9 +808,9 @@ function ProductFormModal({
             <Field label="Product image">
               <View style={styles.imagePickerRow}>
                 <View style={styles.imagePreview}>
-                  {imageUri ? (
+                  {imageSource ? (
                     <Image
-                      source={{ uri: imageUri }}
+                      source={imageSource}
                       style={styles.imagePreviewImg}
                       resizeMode="cover"
                     />
@@ -824,8 +851,94 @@ function ProductFormModal({
                       </ThemedText>
                     </Pressable>
                   ) : null}
+                  <Pressable
+                    onPress={() => setCatalogVisible((shown) => !shown)}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.imageActionButton,
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                      {catalogVisible ? "Hide product catalog" : "Choose from catalog"}
+                    </ThemedText>
+                  </Pressable>
                 </View>
               </View>
+              {catalogVisible ? (
+                <View style={styles.catalogPicker}>
+                  <TextInput
+                    style={inputStyle()}
+                    value={catalogSearch}
+                    onChangeText={setCatalogSearch}
+                    placeholder="Search product images"
+                    placeholderTextColor={MUTED}
+                    returnKeyType="search"
+                  />
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.catalogCategories}>
+                    {PRODUCT_IMAGE_CATEGORIES.map((category) => (
+                      <Pressable
+                        key={category}
+                        onPress={() => setCatalogCategory(category)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: catalogCategory === category }}
+                        style={[
+                          styles.catalogCategory,
+                          catalogCategory === category && styles.catalogCategorySelected,
+                        ]}>
+                        <ThemedText
+                          type="smallBold"
+                          style={{
+                            color: catalogCategory === category ? "#FFFFFF" : BRAND_PURPLE,
+                          }}>
+                          {category}
+                        </ThemedText>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                  {filteredCatalogImages.length ? (
+                    <View style={styles.catalogGrid}>
+                      {filteredCatalogImages.map((image) => {
+                        const selected = imageUri === image.id;
+                        return (
+                          <Pressable
+                            key={image.id}
+                              onPress={() => {
+                                setImageUri(image.id);
+                                setCatalogVisible(false);
+                              }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Select ${image.name}`}
+                            accessibilityState={{ selected }}
+                            style={({ pressed }) => [
+                              styles.catalogImageOption,
+                              selected && styles.catalogImageOptionSelected,
+                              pressed && styles.pressed,
+                            ]}>
+                            <Image
+                              source={image.source}
+                              style={styles.catalogImage}
+                              resizeMode="cover"
+                            />
+                            <ThemedText
+                              type="small"
+                              numberOfLines={2}
+                              style={styles.catalogImageName}>
+                              {image.name}
+                            </ThemedText>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : (
+                    <ThemedText type="small" style={styles.catalogEmpty}>
+                      No product images match your search.
+                    </ThemedText>
+                  )}
+                </View>
+              ) : null}
             </Field>
 
             <Field label="Product name">
@@ -1451,6 +1564,48 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     alignItems: "center",
   },
+  catalogPicker: { gap: 10, marginTop: 12 },
+  catalogCategories: { gap: 8, paddingVertical: 2 },
+  catalogCategory: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: "#F0EEE6",
+  },
+  catalogCategorySelected: { backgroundColor: BRAND_PURPLE },
+  catalogGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 10,
+  },
+  catalogImageOption: {
+    width: "48%",
+    alignItems: "center",
+    padding: 5,
+    borderWidth: 1,
+    borderColor: LINE,
+    borderRadius: 14,
+    backgroundColor: "#FFFFFF",
+  },
+  catalogImageOptionSelected: {
+    borderColor: GREEN,
+    borderWidth: 2,
+  },
+  catalogImage: {
+    width: "100%",
+    aspectRatio: 1,
+    borderRadius: 9,
+    backgroundColor: BRAND_LAVENDER,
+  },
+  catalogImageName: {
+    width: "100%",
+    minHeight: 34,
+    color: INK,
+    textAlign: "center",
+    marginTop: 5,
+  },
+  catalogEmpty: { color: MUTED, textAlign: "center", paddingVertical: 18 },
   field: { gap: 6 },
   fieldLabel: { color: INK, marginTop: 4 },
   input: {
