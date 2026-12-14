@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -8,16 +8,24 @@ export function StoreHeader({
   title,
   subtitle,
   count,
+  compact = false,
   eyebrow = 'MyTindahan · YOUR LOCAL STORE',
 }: {
   title: string;
   subtitle: string;
   count?: number;
+  compact?: boolean;
   eyebrow?: string;
 }) {
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
-      <View style={styles.header}>
+      <View style={[styles.header, compact && styles.compactHeader]}>
+        <Image
+          source={require('@/assets/images/app_icon.png')}
+          accessibilityLabel="MyTindahan logo"
+          resizeMode="contain"
+          style={[styles.logo, compact && styles.compactLogo]}
+        />
         <View style={styles.copy}>
           <ThemedText type="smallBold" style={styles.eyebrow}>
             {eyebrow}
@@ -59,6 +67,21 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 34,
     backgroundColor: StoreColors.header,
+  },
+  compactHeader: {
+    minHeight: 96,
+    paddingTop: 4,
+    paddingBottom: 20,
+  },
+  logo: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+  },
+  compactLogo: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
   },
   copy: { flex: 1, gap: 4 },
   eyebrow: { color: StoreColors.primary, fontSize: 10, letterSpacing: 1.1 },
