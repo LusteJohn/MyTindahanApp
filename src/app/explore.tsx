@@ -1,180 +1,181 @@
-import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { ExternalLink } from '@/components/external-link';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Collapsible } from '@/components/ui/collapsible';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { StoreHeader } from '@/components/store-header';
+import { MaxContentWidth, StoreColors } from '@/constants/theme';
 
-export default function TabTwoScreen() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
-  };
-  const theme = useTheme();
+const SHORTCUTS = [
+  {
+    icon: '🥬',
+    title: 'Products & stock',
+    subtitle: 'Keep shelves fresh and inventory up to date.',
+    route: '/products',
+  },
+  {
+    icon: '🧑‍🤝‍🧑',
+    title: 'Customers & credit',
+    subtitle: 'Look after your regulars and track balances.',
+    route: '/customers',
+  },
+  {
+    icon: '📦',
+    title: 'Suppliers & orders',
+    subtitle: 'Manage suppliers and incoming stock.',
+    route: '/manage',
+  },
+  {
+    icon: '🧾',
+    title: 'Sales & staff',
+    subtitle: 'Review sales and manage your store team.',
+    route: '/manage',
+  },
+] as const;
 
-  const contentPlatformStyle = Platform.select({
-    android: {
-      paddingTop: insets.top,
-      paddingLeft: insets.left,
-      paddingRight: insets.right,
-      paddingBottom: insets.bottom,
-    },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
-  });
-
+export default function ExploreScreen() {
   return (
-    <ScrollView
-      style={[styles.scrollView, { backgroundColor: theme.background }]}
-      contentInset={insets}
-      contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
-          <ThemedText type="subtitle">Explore</ThemedText>
-          <ThemedText style={styles.centerText} themeColor="textSecondary">
-            This starter app includes example{'\n'}code to help you get started.
-          </ThemedText>
-
-          <ExternalLink href="https://docs.expo.dev" asChild>
-            <Pressable style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedView type="backgroundElement" style={styles.linkButton}>
-                <ThemedText type="link">Expo documentation</ThemedText>
-                <SymbolView
-                  tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
-                  size={12}
-                />
-              </ThemedView>
-            </Pressable>
-          </ExternalLink>
-        </ThemedView>
-
-        <ThemedView style={styles.sectionsWrapper}>
-          <Collapsible title="File-based routing">
-            <ThemedText type="small">
-              This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
-              <ThemedText type="code">src/app/explore.tsx</ThemedText>
+    <View style={styles.container}>
+      <StoreHeader
+        title="Explore your store"
+        subtitle="Everything you need, just a tap away."
+        eyebrow="MyTindahan · QUICK GUIDE"
+      />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}>
+        <View style={styles.hero}>
+          <View style={styles.heroCopy}>
+            <ThemedText type="smallBold" style={styles.heroKicker}>
+              YOUR NEIGHBORHOOD STORE
             </ThemedText>
-            <ThemedText type="small">
-              The layout file in <ThemedText type="code">src/app/_layout.tsx</ThemedText> sets up
-              the tab navigator.
+            <ThemedText type="subtitle" style={styles.heroTitle}>
+              Small shop,{'\n'}big heart.
             </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/router/introduction">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+            <ThemedText type="small" style={styles.heroText}>
+              A little care goes a long way. Use these shortcuts to keep your
+              day running smoothly.
+            </ThemedText>
+          </View>
+          <ThemedText style={styles.heroArt}>🧺</ThemedText>
+        </View>
 
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedView type="backgroundElement" style={styles.collapsibleContent}>
-              <ThemedText type="small">
-                You can open this project on Android, iOS, and the web. To open the web version,
-                press <ThemedText type="smallBold">w</ThemedText> in the terminal running this
-                project.
+        <ThemedText type="smallBold" style={styles.sectionTitle}>
+          Your store toolkit
+        </ThemedText>
+        <View style={styles.grid}>
+          {SHORTCUTS.map((item) => (
+            <Pressable
+              key={item.title}
+              onPress={() => router.push(item.route)}
+              style={({ pressed }) => [
+                styles.shortcut,
+                pressed && styles.pressed,
+              ]}>
+              <View style={styles.iconBox}>
+                <ThemedText style={styles.icon}>{item.icon}</ThemedText>
+              </View>
+              <ThemedText type="smallBold" style={styles.shortcutTitle}>
+                {item.title}
               </ThemedText>
-              <Image
-                source={require('@/assets/images/tutorial-web.png')}
-                style={styles.imageTutorial}
-              />
-            </ThemedView>
-          </Collapsible>
+              <ThemedText type="small" style={styles.shortcutSubtitle}>
+                {item.subtitle}
+              </ThemedText>
+              <ThemedText type="smallBold" style={styles.shortcutLink}>
+                Open <ThemedText style={styles.arrow}>›</ThemedText>
+              </ThemedText>
+            </Pressable>
+          ))}
+        </View>
 
-          <Collapsible title="Images">
-            <ThemedText type="small">
-              For static images, you can use the <ThemedText type="code">@2x</ThemedText> and{' '}
-              <ThemedText type="code">@3x</ThemedText> suffixes to provide files for different
-              screen densities.
+        <View style={styles.tipCard}>
+          <ThemedText style={styles.tipIcon}>🌱</ThemedText>
+          <View style={styles.tipCopy}>
+            <ThemedText type="smallBold" style={styles.tipTitle}>
+              A fresh start, every day
             </ThemedText>
-            <Image source={require('@/assets/images/react-logo.png')} style={styles.imageReact} />
-            <ExternalLink href="https://reactnative.dev/docs/images">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Light and dark mode components">
-            <ThemedText type="small">
-              This template has light and dark mode support. The{' '}
-              <ThemedText type="code">useColorScheme()</ThemedText> hook lets you inspect what the
-              user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
+            <ThemedText type="small" style={styles.tipText}>
+              Check low stock, record deliveries, and keep customer balances
+              current to stay ready for your neighbors.
             </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Animations">
-            <ThemedText type="small">
-              This template includes an example of an animated component. The{' '}
-              <ThemedText type="code">src/components/ui/collapsible.tsx</ThemedText> component uses
-              the powerful <ThemedText type="code">react-native-reanimated</ThemedText> library to
-              animate opening this hint.
-            </ThemedText>
-          </Collapsible>
-        </ThemedView>
-        {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
-    </ScrollView>
+          </View>
+        </View>
+        <View style={styles.bottomSpace} />
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollView: {
-    flex: 1,
-  },
-  contentContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-  },
-  container: {
-    maxWidth: MaxContentWidth,
-    flexGrow: 1,
-  },
-  titleContainer: {
-    gap: Spacing.three,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
-  },
-  centerText: {
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  linkButton: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
-    justifyContent: 'center',
-    gap: Spacing.one,
-    alignItems: 'center',
-  },
-  sectionsWrapper: {
-    gap: Spacing.five,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-  },
-  collapsibleContent: {
-    alignItems: 'center',
-  },
-  imageTutorial: {
+  container: { flex: 1, backgroundColor: StoreColors.background },
+  content: {
     width: '100%',
-    aspectRatio: 296 / 171,
-    borderRadius: Spacing.three,
-    marginTop: Spacing.two,
-  },
-  imageReact: {
-    width: 100,
-    height: 100,
+    maxWidth: MaxContentWidth,
     alignSelf: 'center',
+    marginTop: -20,
+    paddingHorizontal: 18,
+    paddingBottom: 24,
   },
+  hero: {
+    minHeight: 178,
+    flexDirection: 'row',
+    alignItems: 'center',
+    overflow: 'hidden',
+    padding: 18,
+    borderRadius: 22,
+    backgroundColor: '#DDF2E8',
+  },
+  heroCopy: { flex: 1, gap: 7 },
+  heroKicker: { color: StoreColors.primary, fontSize: 9, letterSpacing: 1 },
+  heroTitle: { color: StoreColors.ink, fontSize: 25, lineHeight: 29, fontWeight: '800' },
+  heroText: { maxWidth: 250, color: StoreColors.muted, fontSize: 12 },
+  heroArt: { fontSize: 55, marginLeft: 4 },
+  sectionTitle: {
+    color: StoreColors.ink,
+    fontSize: 17,
+    marginTop: 22,
+    marginBottom: 12,
+  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  shortcut: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    minWidth: 145,
+    minHeight: 194,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  pressed: { opacity: 0.78 },
+  iconBox: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+    borderRadius: 15,
+    backgroundColor: StoreColors.pale,
+  },
+  icon: { fontSize: 23 },
+  shortcutTitle: { color: StoreColors.ink, fontSize: 13 },
+  shortcutSubtitle: { flex: 1, color: StoreColors.muted, fontSize: 11 },
+  shortcutLink: { marginTop: 10, color: StoreColors.primary, fontSize: 12 },
+  arrow: { color: StoreColors.primary, fontSize: 18 },
+  tipCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginTop: 18,
+    padding: 16,
+    borderRadius: 18,
+    backgroundColor: StoreColors.surface,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+  },
+  tipIcon: { fontSize: 24 },
+  tipCopy: { flex: 1, gap: 4 },
+  tipTitle: { color: StoreColors.ink },
+  tipText: { color: StoreColors.muted, fontSize: 12 },
+  bottomSpace: { height: 90 },
 });

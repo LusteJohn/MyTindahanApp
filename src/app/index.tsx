@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
+import { StoreColors } from "@/constants/theme";
 import { initializeBackend } from "@backend/seed";
 
 import LoginScreen from "./auth/login";
@@ -45,7 +46,7 @@ export default function Index() {
   if (status === "loading") {
     return (
       <ThemedView style={styles.center}>
-        <ActivityIndicator />
+        <ActivityIndicator color={StoreColors.primary} />
         <ThemedText type="small" themeColor="textSecondary" style={styles.hint}>
           Preparing your store...
         </ThemedText>

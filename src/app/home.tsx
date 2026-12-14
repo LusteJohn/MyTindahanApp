@@ -6,11 +6,11 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
-import { BottomTabInset, MaxContentWidth } from "@/constants/theme";
+import { BottomTabInset, MaxContentWidth, StoreColors } from "@/constants/theme";
+import { StoreHeader } from "@/components/store-header";
 import type { Inventory } from "@backend/models/Inventory";
 import type { Product } from "@backend/models/Product";
 import { routes } from "@backend/routes";
@@ -21,22 +21,20 @@ import { routes } from "@backend/routes";
  * Card-based overview of the store: total products, low stock, and
  * out-of-stock counts, plus quick actions and a "needs restock" list.
  *
- * UI follows the same MySariStore design language as products.tsx:
- * dark purple app bar, rounded white sheet, lavender accents.
+ * UI follows the fresh mint-and-cream grocery style used throughout the app.
  */
 
-const BRAND_PURPLE = "#4B1FA8";
-const BRAND_DARK = "#24145F";
-const BRAND_LAVENDER = "#F1ECFA";
-const SURFACE = "#FFFFFF";
-const INK = "#1E1637";
-const MUTED = "#7B7590";
-const GREEN = "#16834A";
-const GREEN_BG = "#E7F6EE";
-const AMBER = "#B26A00";
-const AMBER_BG = "#FDF1DC";
-const RED = "#C62828";
-const RED_BG = "#FDECEC";
+const BRAND_PURPLE = StoreColors.primary;
+const BRAND_LAVENDER = StoreColors.pale;
+const SURFACE = StoreColors.background;
+const INK = StoreColors.ink;
+const MUTED = StoreColors.muted;
+const GREEN = StoreColors.primary;
+const GREEN_BG = StoreColors.greenSoft;
+const AMBER = StoreColors.amber;
+const AMBER_BG = StoreColors.amberSoft;
+const RED = StoreColors.red;
+const RED_BG = StoreColors.redSoft;
 const SHEET_RADIUS = 28;
 
 export default function HomeScreen() {
@@ -96,20 +94,12 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Dark purple app bar */}
-      <SafeAreaView edges={["top"]} style={styles.headerSafe}>
-        <View style={styles.header}>
-          <View style={styles.headerText}>
-            <ThemedText style={styles.brandSmall}>MyTindahan</ThemedText>
-            <ThemedText type="subtitle" style={styles.headerTitle}>
-              Dashboard
-            </ThemedText>
-          </View>
-          <View style={styles.avatar}>
-            <ThemedText style={styles.avatarText}>OS</ThemedText>
-          </View>
-        </View>
-      </SafeAreaView>
+      <StoreHeader
+        title="Your store at a glance"
+        subtitle="Fresh shelves, happy neighbors."
+        count={products.length}
+        eyebrow="MyTindahan · DASHBOARD"
+      />
 
       <View style={styles.body}>
         {loading ? (
@@ -281,29 +271,6 @@ function ActionCard({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: SURFACE },
-  headerSafe: { backgroundColor: BRAND_DARK },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 34,
-    backgroundColor: BRAND_DARK,
-  },
-  headerText: { gap: 2 },
-  brandSmall: { color: "rgba(255,255,255,0.7)", fontSize: 12, fontWeight: "600" },
-  headerTitle: { color: "#FFFFFF", fontSize: 24, fontWeight: "800" },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.18)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: { color: "#FFFFFF", fontWeight: "800" },
-
   body: {
     flex: 1,
     marginTop: -22,
@@ -323,7 +290,7 @@ const styles = StyleSheet.create({
     padding: 24,
     gap: 8,
   },
-  errorText: { color: "#c0392b", textAlign: "center" },
+  errorText: { color: RED, textAlign: "center" },
   retryButton: { paddingVertical: 4 },
 
   // Stats
@@ -354,9 +321,9 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 18,
     borderRadius: 18,
-    backgroundColor: "#F7F4FC",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#EEE7F8",
+    borderColor: StoreColors.line,
   },
   actionIcon: { fontSize: 24 },
   actionLabel: { color: INK, fontWeight: "700" },
@@ -376,7 +343,7 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#EEE9F5",
+    borderBottomColor: StoreColors.line,
   },
   productAvatar: {
     width: 48,

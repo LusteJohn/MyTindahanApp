@@ -15,10 +15,15 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 
-import { ThemedText } from "@/components/themed-text";
+import { ThemedText as ThemedTextBase } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
-import { BottomTabInset, MaxContentWidth, Spacing } from "@/constants/theme";
-import { useTheme } from "@/hooks/use-theme";
+import {
+  BottomTabInset,
+  MaxContentWidth,
+  Spacing,
+  StoreColors,
+} from "@/constants/theme";
+import { StoreHeader } from "@/components/store-header";
 import type {
   InventoryMovement,
   MovementType,
@@ -37,24 +42,39 @@ import { routes } from "@backend/routes";
  *    the product's inventory atomically
  *  - view the movement history for a product
  *
- * UI follows the MySariStore mockup: dark purple header, rounded search bar,
- * pill filters, divider-separated product rows and a floating "+" button.
+ * UI uses a fresh mint-and-cream grocery storefront style while keeping
+ * product editing and inventory movements available from each product card.
  */
 
 type Tab = "products" | "movements";
 
-const BRAND_PURPLE = "#4B1FA8";
-const BRAND_DARK = "#24145F";
-const BRAND_LAVENDER = "#F1ECFA";
-const SURFACE = "#FFFFFF";
-const INK = "#1E1637";
-const MUTED = "#7B7590";
-const LINE = "#EEE9F5";
-const GREEN = "#16834A";
-const GREEN_BG = "#E7F6EE";
-const RED = "#C62828";
-const RED_BG = "#FDECEC";
+const BRAND_PURPLE = StoreColors.primary;
+const BRAND_DARK = StoreColors.header;
+const BRAND_LAVENDER = StoreColors.pale;
+const SURFACE = StoreColors.background;
+const INK = StoreColors.ink;
+const MUTED = StoreColors.muted;
+const LINE = StoreColors.line;
+const GREEN = StoreColors.primary;
+const GREEN_BG = StoreColors.greenSoft;
+const RED = StoreColors.red;
+const RED_BG = StoreColors.redSoft;
 const SHEET_RADIUS = 28;
+
+/**
+ * ThemedText that follows the grocery palette regardless of device theme.
+ * Inline `style.color` still wins so callers can override per-element.
+ */
+function ThemedText(
+  props: React.ComponentProps<typeof ThemedTextBase>,
+) {
+  return (
+    <ThemedTextBase
+      {...props}
+      style={[{ color: INK }, props.style]}
+    />
+  );
+}
 
 export default function ProductsScreen() {
   const [tab, setTab] = useState<Tab>("products");
@@ -139,46 +159,51 @@ export default function ProductsScreen() {
   }
   return (
     <View style={styles.container}>
-      {/* Dark purple app bar (extends under the status bar) */}
-      <SafeAreaView edges={["top"]} style={styles.headerSafe}>
-        <View style={styles.header}>
-          <View style={styles.headerSide} />
-          <ThemedText type="subtitle" style={styles.headerTitle}>
-            Products
-          </ThemedText>
-          <View style={[styles.headerSide, { alignItems: "flex-end" }]}>
-            <View style={styles.countBadge}>
-              <ThemedText type="smallBold" style={styles.countBadgeText}>
-                {products.length}
-              </ThemedText>
-            </View>
-          </View>
-        </View>
-      </SafeAreaView>
+      <StoreHeader
+        title="Fresh finds, every day"
+        subtitle="Keep your shelves ready for the neighborhood."
+        count={products.length}
+        eyebrow="MyTindahan · STORE INVENTORY"
+      />
 
       <View style={styles.body}>
         <View style={styles.searchWrap}>
           <View style={styles.searchBox}>
-            <ThemedText style={styles.searchIcon}>🔍</ThemedText>
+            <ThemedText style={styles.searchIcon}>⌕</ThemedText>
             <TextInput
               style={styles.searchInput}
               value={search}
               onChangeText={setSearch}
-              placeholder="Search product..."
-              placeholderTextColor="#8B849A"
+              placeholder="Search your products"
+              placeholderTextColor={MUTED}
               returnKeyType="search"
             />
           </View>
         </View>
 
+        <View style={styles.promoCard}>
+          <View style={styles.promoCopy}>
+            <ThemedText type="smallBold" style={styles.promoKicker}>
+              A LITTLE FRESHNESS
+            </ThemedText>
+            <ThemedText type="smallBold" style={styles.promoTitle}>
+              Your shelves,{ "\n" }ready for today.
+            </ThemedText>
+            <ThemedText type="small" style={styles.promoSubtitle}>
+              {products.length} products in your store
+            </ThemedText>
+          </View>
+          <ThemedText style={styles.promoArt}>🧺</ThemedText>
+        </View>
+
         <View style={styles.pillRow}>
           <PillButton
-            label="Products"
+            label={`Products  ${products.length}`}
             active={tab === "products"}
             onPress={() => setTab("products")}
           />
           <PillButton
-            label="Stock Movements"
+            label="Stock history"
             active={tab === "movements"}
             onPress={() => setTab("movements")}
           />
@@ -284,6 +309,20 @@ function PillButton({
   );
 }
 
+function productIllustration(name: string) {
+  const product = name.toLowerCase();
+  if (/banana/.test(product)) return "🍌";
+  if (/apple/.test(product)) return "🍎";
+  if (/orange|citrus/.test(product)) return "🍊";
+  if (/avocado/.test(product)) return "🥑";
+  if (/milk|dairy|cheese/.test(product)) return "🥛";
+  if (/bread|bakery/.test(product)) return "🍞";
+  if (/tomato/.test(product)) return "🍅";
+  if (/vegetable|lettuce|spinach|cabbage/.test(product)) return "🥬";
+  if (/drink|juice|water|soda|beverage/.test(product)) return "🧃";
+  return "🧺";
+}
+
 function ProductsList({
   products,
   onRefresh,
@@ -314,9 +353,10 @@ function ProductsList({
       data={products}
       keyExtractor={(item) => String(item.id)}
       contentContainerStyle={styles.listContent}
+      columnWrapperStyle={styles.cardRow}
+      numColumns={2}
       refreshing={refreshing}
       onRefresh={onRefresh}
-      ItemSeparatorComponent={() => <View style={styles.divider} />}
       renderItem={({ item }) => (
         <ProductRow
           product={item}
@@ -325,7 +365,12 @@ function ProductsList({
           onMovement={() => onMovement(item)}
         />
       )}
-      ListFooterComponent={<View style={{ height: BottomTabInset + 90 }} />}
+      ListHeaderComponent={
+        <ThemedText type="smallBold" style={styles.sectionTitle}>
+          On your shelves
+        </ThemedText>
+      }
+      ListFooterComponent={<View style={{ height: BottomTabInset + 100 }} />}
     />
   );
 }
@@ -357,71 +402,66 @@ function ProductRow({
 
   const qty = details?.inventory?.quantity ?? 0;
   const reorder = details?.inventory?.reorder_level ?? 0;
-  const lowOrOut = details ? !details.in_stock || details.low_stock : false;
+  const isOut = details ? !details.in_stock : false;
+  const lowOrOut = details ? isOut || details.low_stock : false;
 
   return (
-    <Pressable
-      onPress={onEdit}
-      onLongPress={onDelete}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-    >
-      <View style={styles.productAvatar}>
-        {product.image_uri ? (
-          <Image
-            source={{ uri: product.image_uri }}
-            style={styles.productAvatarImg}
-            resizeMode="cover"
-          />
-        ) : (
-          <ThemedText type="subtitle" style={styles.productAvatarText}>
-            {product.product_name.charAt(0).toUpperCase()}
-          </ThemedText>
-        )}
-      </View>
-
-      <View style={styles.rowMiddle}>
-        <ThemedText
-          type="smallBold"
-          style={styles.productName}
-          numberOfLines={1}
-        >
-          {product.product_name}
-        </ThemedText>
-        <ThemedText
-          type="small"
-          style={{ color: lowOrOut ? RED : GREEN, fontWeight: "600" }}
-        >
-          {details ? `Stock: ${qty}` : "Checking…"}
-          <ThemedText type="small" style={{ color: MUTED }}>
-            {"  ·  "}
-            {product.unit}
-          </ThemedText>
-        </ThemedText>
-        {lowOrOut ? (
-          <ThemedText type="small" style={{ color: RED, fontSize: 11 }}>
-            {qty <= 0 ? "Out of stock" : `Low stock (reorder at ${reorder})`}
-          </ThemedText>
-        ) : null}
-      </View>
-
-      <View style={styles.rowRight}>
-        <View style={styles.priceRow}>
-          <ThemedText type="smallBold" style={styles.productPrice}>
-            ₱{product.selling_price.toFixed(0)}
-          </ThemedText>
-          <ThemedText style={styles.chevron}>›</ThemedText>
+    <View style={styles.productCard}>
+      <Pressable
+        onPress={onEdit}
+        onLongPress={onDelete}
+        style={({ pressed }) => pressed && styles.rowPressed}
+      >
+        <View style={styles.productPhoto}>
+          {product.image_uri ? (
+            <Image
+              source={{ uri: product.image_uri }}
+              style={styles.productAvatarImg}
+              resizeMode="cover"
+            />
+          ) : (
+            <View style={styles.placeholderBasket}>
+              <ThemedText style={styles.placeholderProduce}>
+                {productIllustration(product.product_name)}
+              </ThemedText>
+              <ThemedText style={styles.placeholderName} numberOfLines={1}>
+                {product.product_name}
+              </ThemedText>
+            </View>
+          )}
+          <View style={[styles.stockBadge, lowOrOut && styles.stockBadgeLow]}>
+            <ThemedText type="smallBold" style={[styles.stockBadgeText, lowOrOut && styles.stockBadgeTextLow]}>
+              {details ? (isOut ? "Out of stock" : lowOrOut ? "Low stock" : "In stock") : "Checking"}
+            </ThemedText>
+          </View>
         </View>
+
+        <View style={styles.cardInfo}>
+          <ThemedText type="smallBold" style={styles.productName} numberOfLines={1}>
+            {product.product_name}
+          </ThemedText>
+          <View style={styles.cardPriceRow}>
+            <ThemedText type="smallBold" style={styles.productPrice}>
+              ₱{product.selling_price.toFixed(2)}
+            </ThemedText>
+            <ThemedText type="small" style={styles.unitLabel}>/ {product.unit}</ThemedText>
+          </View>
+          <ThemedText type="small" style={[styles.stockSummary, lowOrOut && { color: RED }]}>
+            {details ? `${qty} available${lowOrOut && !isOut ? ` · Reorder at ${reorder}` : ""}` : "Loading stock…"}
+          </ThemedText>
+        </View>
+      </Pressable>
+      <View style={styles.stockActionWrap}>
         <Pressable
           onPress={onMovement}
           hitSlop={6}
-          style={({ pressed }) => [styles.stockPill, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.stockButton, pressed && styles.pressed]}
         >
-          <ThemedText type="smallBold" style={styles.stockPillText}>
-            Update stock
-          </ThemedText>
+          <ThemedText type="smallBold" style={styles.stockButtonText}>Update stock</ThemedText>
+          <ThemedText type="smallBold" style={styles.stockButtonPlus}>+</ThemedText>
         </Pressable>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -590,7 +630,6 @@ function ProductFormModal({
   onSaved: () => void;
   onDelete: (p: Product) => void;
 }) {
-  const theme = useTheme();
   const [name, setName] = useState("");
   const [barcode, setBarcode] = useState("");
   const [costPrice, setCostPrice] = useState("");
@@ -791,21 +830,21 @@ function ProductFormModal({
 
             <Field label="Product name">
               <TextInput
-                style={inputStyle(theme)}
+                style={inputStyle()}
                 value={name}
                 onChangeText={setName}
                 placeholder="e.g. Coca-Cola 1.5L"
-                placeholderTextColor={theme.textSecondary}
+                placeholderTextColor={MUTED}
               />
             </Field>
 
             <Field label="Barcode">
               <TextInput
-                style={inputStyle(theme)}
+                style={inputStyle()}
                 value={barcode}
                 onChangeText={setBarcode}
                 placeholder="Optional"
-                placeholderTextColor={theme.textSecondary}
+                placeholderTextColor={MUTED}
                 keyboardType="default"
               />
             </Field>
@@ -814,11 +853,11 @@ function ProductFormModal({
               <View style={styles.flex}>
                 <Field label="Cost price">
                   <TextInput
-                    style={inputStyle(theme)}
+                    style={inputStyle()}
                     value={costPrice}
                     onChangeText={setCostPrice}
                     placeholder="0.00"
-                    placeholderTextColor={theme.textSecondary}
+                    placeholderTextColor={MUTED}
                     keyboardType="decimal-pad"
                   />
                 </Field>
@@ -826,11 +865,11 @@ function ProductFormModal({
               <View style={styles.flex}>
                 <Field label="Selling price">
                   <TextInput
-                    style={inputStyle(theme)}
+                    style={inputStyle()}
                     value={sellingPrice}
                     onChangeText={setSellingPrice}
                     placeholder="0.00"
-                    placeholderTextColor={theme.textSecondary}
+                    placeholderTextColor={MUTED}
                     keyboardType="decimal-pad"
                   />
                 </Field>
@@ -841,22 +880,22 @@ function ProductFormModal({
               <View style={styles.flex}>
                 <Field label="Unit">
                   <TextInput
-                    style={inputStyle(theme)}
+                    style={inputStyle()}
                     value={unit}
                     onChangeText={setUnit}
                     placeholder="pc, bottle, pack..."
-                    placeholderTextColor={theme.textSecondary}
+                    placeholderTextColor={MUTED}
                   />
                 </Field>
               </View>
               <View style={styles.flex}>
                 <Field label="Reorder level (optional)">
                   <TextInput
-                    style={inputStyle(theme)}
+                    style={inputStyle()}
                     value={reorder}
                     onChangeText={setReorder}
                     placeholder="e.g. 10"
-                    placeholderTextColor={theme.textSecondary}
+                    placeholderTextColor={MUTED}
                     keyboardType="decimal-pad"
                   />
                 </Field>
@@ -932,7 +971,6 @@ function MovementModal({
   onClose: () => void;
   onRecorded: () => void;
 }) {
-  const theme = useTheme();
   const [type, setType] = useState<MovementType>("IN");
   const [quantity, setQuantity] = useState("");
   const [remarks, setRemarks] = useState("");
@@ -1038,11 +1076,11 @@ function MovementModal({
               }
             >
               <TextInput
-                style={inputStyle(theme)}
+                style={inputStyle()}
                 value={quantity}
                 onChangeText={setQuantity}
                 placeholder="0"
-                placeholderTextColor={theme.textSecondary}
+                placeholderTextColor={MUTED}
                 keyboardType="decimal-pad"
               />
             </Field>
@@ -1055,11 +1093,11 @@ function MovementModal({
 
             <Field label="Remarks (optional)">
               <TextInput
-                style={inputStyle(theme)}
+                style={inputStyle()}
                 value={remarks}
                 onChangeText={setRemarks}
                 placeholder="e.g. Delivery from supplier"
-                placeholderTextColor={theme.textSecondary}
+                placeholderTextColor={MUTED}
               />
             </Field>
 
@@ -1124,8 +1162,8 @@ function Field({
   );
 }
 
-function inputStyle(theme: ReturnType<typeof useTheme>) {
-  return [styles.input, { color: theme.text }];
+function inputStyle() {
+  return [styles.input, { color: INK }];
 }
 
 const styles = StyleSheet.create({
@@ -1156,59 +1194,93 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 12,
     paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 36,
+    paddingTop: 10,
+    paddingBottom: 34,
     backgroundColor: BRAND_DARK,
   },
-  headerSide: { width: 44 },
+  headerCopy: { flex: 1, gap: 4 },
+  eyebrow: { color: GREEN, fontSize: 10, letterSpacing: 1.2 },
+  headerSubtitle: { color: MUTED, fontSize: 12 },
+  headerSide: { alignItems: "center" },
   headerTitle: {
-    color: "#FFFFFF",
-    fontSize: 20,
-    fontWeight: "700",
-    textAlign: "center",
+    color: INK,
+    fontSize: 23,
+    fontWeight: "800",
   },
   countBadge: {
-    minWidth: 28,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-    backgroundColor: "rgba(255,255,255,0.18)",
+    width: 58,
+    height: 58,
+    borderRadius: 20,
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#315548",
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
-  countBadgeText: { color: "#FFFFFF", fontSize: 12 },
+  countBadgeText: { color: GREEN, fontSize: 17, fontWeight: "800" },
+  countLabel: { color: MUTED, fontSize: 10 },
 
   // Search + pills
-  searchWrap: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 },
+  searchWrap: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 8 },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F3F0F8",
-    borderRadius: 16,
+    minHeight: 52,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#E8E1F3",
-    paddingHorizontal: 14,
+    borderColor: LINE,
+    paddingLeft: 15,
+    paddingRight: 7,
+    shadowColor: "#315548",
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 1,
   },
-  searchIcon: { fontSize: 15, marginRight: 8, opacity: 0.6 },
+  searchIcon: { fontSize: 25, lineHeight: 28, marginRight: 8, color: GREEN },
   searchInput: {
     flex: 1,
-    paddingVertical: 13,
+    paddingVertical: 12,
     color: INK,
-    fontSize: 15,
+    fontSize: 14,
   },
+  promoCard: {
+    minHeight: 114,
+    marginHorizontal: 18,
+    marginTop: 5,
+    paddingHorizontal: 17,
+    paddingVertical: 14,
+    borderRadius: 20,
+    backgroundColor: "#DDF2E8",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    overflow: "hidden",
+  },
+  promoCopy: { flex: 1, gap: 4 },
+  promoKicker: { color: GREEN, fontSize: 9, letterSpacing: 1 },
+  promoTitle: { color: INK, fontSize: 17, lineHeight: 21, fontWeight: "800" },
+  promoSubtitle: { color: MUTED, fontSize: 11 },
+  promoArt: { fontSize: 58, marginRight: 5 },
   pillRow: {
     flexDirection: "row",
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    gap: 9,
+    paddingHorizontal: 18,
+    paddingVertical: 13,
   },
   pill: {
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: "#F3F0F8",
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    borderRadius: 18,
+    backgroundColor: "#F0EEE6",
   },
-  pillActive: { backgroundColor: BRAND_PURPLE },
+  pillActive: { backgroundColor: GREEN },
 
   center: {
     flex: 1,
@@ -1217,19 +1289,81 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
     gap: Spacing.two,
   },
-  errorText: { color: "#c0392b", textAlign: "center" },
+  errorText: { color: RED, textAlign: "center" },
   retryButton: { paddingVertical: Spacing.one },
 
   // List rows
-  listContent: { paddingHorizontal: 16 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: "#E2DCEE" },
+  listContent: { paddingHorizontal: 12, paddingTop: 2 },
+  cardRow: { gap: 10, marginBottom: 10 },
+  sectionTitle: { color: INK, fontSize: 16, marginHorizontal: 4, marginBottom: 10 },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: LINE },
+  productCard: {
+    flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: LINE,
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#284A3F",
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  productPhoto: {
+    aspectRatio: 1.18,
+    backgroundColor: "#EDF5EA",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  placeholderBasket: {
+    flex: 1,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 10,
+  },
+  placeholderProduce: { fontSize: 52 },
+  placeholderName: { maxWidth: "90%", color: GREEN, fontSize: 10, fontWeight: "700", textAlign: "center" },
+  stockBadge: {
+    position: "absolute",
+    top: 9,
+    left: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: GREEN_BG,
+  },
+  stockBadgeLow: { backgroundColor: RED_BG },
+  stockBadgeText: { color: GREEN, fontSize: 9 },
+  stockBadgeTextLow: { color: RED },
+  cardInfo: { padding: 11, gap: 5 },
+  stockActionWrap: { paddingHorizontal: 11, paddingBottom: 11 },
+  cardPriceRow: { flexDirection: "row", alignItems: "baseline", gap: 4 },
+  unitLabel: { color: MUTED, fontSize: 10 },
+  stockSummary: { color: MUTED, fontSize: 10 },
+  stockButton: {
+    minHeight: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 4,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    backgroundColor: GREEN,
+  },
+  stockButtonText: { color: "#FFFFFF", fontSize: 10 },
+  stockButtonPlus: { color: "#FFFFFF", fontSize: 16, lineHeight: 18 },
   row: {
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
     paddingVertical: 14,
   },
-  rowPressed: { backgroundColor: "#F8F6FC" },
+  rowPressed: { opacity: 0.82 },
   rowMiddle: { flex: 1, gap: 3 },
   rowRight: { alignItems: "flex-end", gap: 6 },
   priceRow: { flexDirection: "row", alignItems: "center", gap: 6 },
@@ -1244,7 +1378,7 @@ const styles = StyleSheet.create({
   },
   productAvatarImg: { width: "100%", height: "100%" },
   productAvatarText: { color: BRAND_PURPLE, fontWeight: "800" },
-  productName: { color: INK, fontSize: 16 },
+  productName: { color: INK, fontSize: 13, minHeight: 18 },
   productPrice: { color: INK, fontSize: 16, fontWeight: "800" },
   chevron: { color: "#A79FBA", fontSize: 24, lineHeight: 24 },
   stockPill: {
@@ -1269,22 +1403,17 @@ const styles = StyleSheet.create({
     bottom: BottomTabInset + 16,
     width: 58,
     height: 58,
-    borderRadius: 29,
-    backgroundColor: BRAND_PURPLE,
+    borderRadius: 22,
+    backgroundColor: GREEN,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: BRAND_PURPLE,
-    shadowOpacity: 0.4,
+    shadowColor: GREEN,
+    shadowOpacity: 0.3,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 5 },
     elevation: 6,
   },
-  fabText: {
-    color: "#FFFFFF",
-    fontSize: 32,
-    lineHeight: 36,
-    fontWeight: "400",
-  },
+  fabText: { color: "#FFFFFF", fontSize: 30, lineHeight: 36, fontWeight: "400" },
 
   pressed: { opacity: 0.6 },
 
@@ -1294,7 +1423,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 20,
-    backgroundColor: "#F3F0F8",
+    backgroundColor: "#F0EEE6",
   },
   chipActive: { backgroundColor: BRAND_PURPLE },
 
@@ -1318,16 +1447,16 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#D8CCF0",
-    backgroundColor: "#FBFAFE",
+    borderColor: "#D7E8DE",
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
   },
   field: { gap: 6 },
   fieldLabel: { color: INK, marginTop: 4 },
   input: {
     borderWidth: 1,
-    borderColor: "#E4DCEE",
-    backgroundColor: "#FBFAFE",
+    borderColor: LINE,
+    backgroundColor: "#FFFFFF",
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 13,
@@ -1339,7 +1468,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#D8CCF0",
+    borderColor: "#D7E8DE",
     backgroundColor: BRAND_LAVENDER,
     alignItems: "center",
   },
@@ -1361,8 +1490,8 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#F3B8B8",
-    backgroundColor: "#FFF5F5",
+    borderColor: "#F3C7C1",
+    backgroundColor: RED_BG,
     alignItems: "center",
   },
   modalFooter: {
@@ -1381,6 +1510,6 @@ const styles = StyleSheet.create({
   footerButtonOutline: {
     backgroundColor: SURFACE,
     borderWidth: 1,
-    borderColor: "#D8CCF0",
+    borderColor: "#C9DFD3",
   },
 });
