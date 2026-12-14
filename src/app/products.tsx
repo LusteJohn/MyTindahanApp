@@ -423,7 +423,7 @@ function ProductRow({
             <Image
               source={imageSource}
               style={styles.productAvatarImg}
-              resizeMode="cover"
+              resizeMode="contain"
             />
           ) : (
             <View style={styles.placeholderBasket}>
@@ -812,7 +812,7 @@ function ProductFormModal({
                     <Image
                       source={imageSource}
                       style={styles.imagePreviewImg}
-                      resizeMode="cover"
+                      resizeMode="contain"
                     />
                   ) : (
                     <ThemedText style={styles.imagePlaceholder}>📷</ThemedText>
@@ -920,7 +920,7 @@ function ProductFormModal({
                             <Image
                               source={image.source}
                               style={styles.catalogImage}
-                              resizeMode="cover"
+                              resizeMode="contain"
                             />
                             <ThemedText
                               type="small"
@@ -1545,8 +1545,8 @@ const styles = StyleSheet.create({
   twoCol: { flexDirection: "row", gap: 12 },
   imagePickerRow: { flexDirection: "row", gap: 14, alignItems: "center" },
   imagePreview: {
-    width: 96,
-    height: 96,
+    width: 112,
+    height: 112,
     borderRadius: 16,
     backgroundColor: BRAND_LAVENDER,
     alignItems: "center",
