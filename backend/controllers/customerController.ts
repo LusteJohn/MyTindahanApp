@@ -47,13 +47,14 @@ export async function getCustomerWithGroups(
 export async function addCustomer(
   input: NewCustomer
 ): Promise<ControllerResult<number>> {
-  if (!input.customer_code?.trim()) return fail('Customer code is required');
   if (!input.first_name?.trim()) return fail('First name is required');
   if (!input.last_name?.trim()) return fail('Last name is required');
 
   return run(async () => {
-    const existing = await customerService.findByCode(input.customer_code);
-    if (existing) throw new Error('Customer code already exists');
+    if (input.customer_code?.trim()) {
+      const existing = await customerService.findByCode(input.customer_code);
+      if (existing) throw new Error('Customer code already exists');
+    }
     return customerService.create(input);
   });
 }

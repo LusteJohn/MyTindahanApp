@@ -20,7 +20,7 @@ export interface Customer {
 
 /** Shape used when creating a new customer. */
 export interface NewCustomer {
-  customer_code: string;
+  customer_code?: string;
   first_name: string;
   last_name: string;
   contact_number?: string | null;

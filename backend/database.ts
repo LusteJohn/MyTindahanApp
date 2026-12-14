@@ -20,8 +20,12 @@ import { DATABASE_VERSION, dbConfig, openDatabase } from './config/db';
  *  - sales                  Buy & sell transactions (cash/credit)
  *  - sale_items             Line items belonging to a sale
  *  - utangs                 Debts / credit (individual, shared, common)
- *  - utang_participants     Who owes what share of an utang
+ *  - utang_participants     Legacy group participants and designated payer
  *  - utang_payments         Partial payment log for an utang
+ *  - debt_accounts          Outstanding balance account per responsible customer
+ *  - debt_obligations       Itemized credit purchases under an account
+ *  - debt_payments          Customer receipts allocated to debt obligations
+ *  - payment_allocations    Product-level application of each payment
  */
 
 export const CREATE_USERS_TABLE = `
@@ -214,7 +218,8 @@ CREATE TABLE IF NOT EXISTS sale_items (
  * utang_mode:
  *   INDIVIDUAL - one customer is responsible for the entire amount
  *   SHARED     - two customers split the total (e.g. 50/50)
- *   COMMON     - a group shares the purchase, but one payer is liable
+ *   COMMON     - a group purchase with one responsible payer; participants
+ *                are not automatically liable
  *
  * amount_paid / remaining_balance are kept in sync on every payment.
  * status: UNPAID -> PARTIAL -> PAID (derived from remaining_balance).
@@ -271,6 +276,94 @@ CREATE TABLE IF NOT EXISTS utang_payments (
 );
 `;
 
+export const CREATE_DEBT_ACCOUNTS_TABLE = `
+CREATE TABLE IF NOT EXISTS debt_accounts (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL UNIQUE,
+  created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE RESTRICT
+);
+`;
+
+export const CREATE_DEBT_OBLIGATIONS_TABLE = `
+CREATE TABLE IF NOT EXISTS debt_obligations (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_account_id  INTEGER NOT NULL,
+  legacy_utang_id  INTEGER UNIQUE,
+  reference_number TEXT    NOT NULL UNIQUE,
+  debt_type        TEXT    NOT NULL CHECK (debt_type IN ('INDIVIDUAL', 'SHARED', 'COMMON')),
+  group_id         INTEGER,
+  description      TEXT,
+  obligation_date  TEXT    NOT NULL DEFAULT (datetime('now')),
+  due_date         TEXT,
+  total_centavos   INTEGER NOT NULL CHECK (total_centavos >= 0),
+  created_by       INTEGER,
+  created_at       TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (debt_account_id) REFERENCES debt_accounts (id) ON DELETE RESTRICT,
+  FOREIGN KEY (legacy_utang_id) REFERENCES utangs (id) ON DELETE SET NULL,
+  FOREIGN KEY (group_id) REFERENCES customer_groups (id) ON DELETE SET NULL,
+  FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+);
+`;
+
+export const CREATE_DEBT_OBLIGATION_ITEMS_TABLE = `
+CREATE TABLE IF NOT EXISTS debt_obligation_items (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  obligation_id       INTEGER NOT NULL,
+  product_id          INTEGER,
+  product_name        TEXT    NOT NULL,
+  quantity            REAL    NOT NULL CHECK (quantity > 0),
+  unit_price_centavos INTEGER NOT NULL CHECK (unit_price_centavos >= 0),
+  line_total_centavos INTEGER NOT NULL CHECK (line_total_centavos >= 0),
+  created_at          TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (obligation_id) REFERENCES debt_obligations (id) ON DELETE RESTRICT,
+  FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE SET NULL
+);
+`;
+
+export const CREATE_DEBT_GROUP_MEMBERS_TABLE = `
+CREATE TABLE IF NOT EXISTS debt_group_members (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  obligation_id  INTEGER NOT NULL,
+  customer_id    INTEGER,
+  customer_name  TEXT    NOT NULL,
+  created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (obligation_id) REFERENCES debt_obligations (id) ON DELETE RESTRICT,
+  FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE SET NULL,
+  UNIQUE (obligation_id, customer_id)
+);
+`;
+
+export const CREATE_DEBT_PAYMENTS_TABLE = `
+CREATE TABLE IF NOT EXISTS debt_payments (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_account_id   INTEGER NOT NULL,
+  amount_centavos   INTEGER NOT NULL CHECK (amount_centavos > 0),
+  payment_date      TEXT    NOT NULL DEFAULT (datetime('now')),
+  remarks           TEXT,
+  recorded_by       INTEGER,
+  legacy_payment_id INTEGER UNIQUE,
+  created_at        TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (debt_account_id) REFERENCES debt_accounts (id) ON DELETE RESTRICT,
+  FOREIGN KEY (recorded_by) REFERENCES users (id) ON DELETE SET NULL
+);
+`;
+
+export const CREATE_PAYMENT_ALLOCATIONS_TABLE = `
+CREATE TABLE IF NOT EXISTS payment_allocations (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  payment_id          INTEGER NOT NULL,
+  obligation_id       INTEGER NOT NULL,
+  obligation_item_id  INTEGER NOT NULL,
+  amount_centavos     INTEGER NOT NULL CHECK (amount_centavos > 0),
+  created_at          TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (payment_id) REFERENCES debt_payments (id) ON DELETE RESTRICT,
+  FOREIGN KEY (obligation_id) REFERENCES debt_obligations (id) ON DELETE RESTRICT,
+  FOREIGN KEY (obligation_item_id) REFERENCES debt_obligation_items (id) ON DELETE RESTRICT,
+  UNIQUE (payment_id, obligation_item_id)
+);
+`;
+
 const SCHEMA_STATEMENTS = [
   CREATE_USERS_TABLE,
   CREATE_CUSTOMERS_TABLE,
@@ -288,6 +381,12 @@ const SCHEMA_STATEMENTS = [
   CREATE_UTANGS_TABLE,
   CREATE_UTANG_PARTICIPANTS_TABLE,
   CREATE_UTANG_PAYMENTS_TABLE,
+  CREATE_DEBT_ACCOUNTS_TABLE,
+  CREATE_DEBT_OBLIGATIONS_TABLE,
+  CREATE_DEBT_OBLIGATION_ITEMS_TABLE,
+  CREATE_DEBT_GROUP_MEMBERS_TABLE,
+  CREATE_DEBT_PAYMENTS_TABLE,
+  CREATE_PAYMENT_ALLOCATIONS_TABLE,
 ];
 
 let dbInstance: SQLiteDatabase | null = null;
@@ -321,6 +420,8 @@ export async function initializeDatabase(): Promise<SQLiteDatabase> {
     await db.execAsync(statement);
   }
 
+  await migrateLegacyUtangs(db);
+
   // Lightweight migrations for columns added after the first release.
   // `CREATE TABLE IF NOT EXISTS` won't alter existing tables, so new
   // columns are added here guarded by a column check.
@@ -332,6 +433,88 @@ export async function initializeDatabase(): Promise<SQLiteDatabase> {
 
   dbInstance = db;
   return db;
+}
+
+async function migrateLegacyUtangs(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(`
+      INSERT OR IGNORE INTO debt_accounts (customer_id)
+      SELECT DISTINCT COALESCE(u.payer_id, u.customer_id, p.customer_id)
+        FROM utangs u
+        LEFT JOIN utang_participants p
+          ON p.utang_id = u.id AND p.is_payer = 1
+       WHERE COALESCE(u.payer_id, u.customer_id, p.customer_id) IS NOT NULL;
+    `);
+
+    await db.execAsync(`
+      INSERT OR IGNORE INTO debt_obligations
+        (debt_account_id, legacy_utang_id, reference_number, debt_type,
+         group_id, description, obligation_date, due_date, total_centavos, created_by)
+      SELECT a.id, u.id, u.reference_number, u.utang_mode, u.group_id,
+             u.description, u.created_at, u.due_date,
+             CAST(ROUND(u.total_amount * 100) AS INTEGER), u.created_by
+        FROM utangs u
+        JOIN debt_accounts a
+          ON a.customer_id = COALESCE(
+            u.payer_id,
+            u.customer_id,
+            (SELECT p.customer_id FROM utang_participants p
+              WHERE p.utang_id = u.id AND p.is_payer = 1 LIMIT 1)
+          )
+       WHERE NOT EXISTS (
+         SELECT 1 FROM debt_obligations d WHERE d.legacy_utang_id = u.id
+       );
+    `);
+
+    await db.execAsync(`
+      INSERT INTO debt_obligation_items
+        (obligation_id, product_id, product_name, quantity,
+         unit_price_centavos, line_total_centavos)
+      SELECT d.id, NULL,
+             COALESCE(NULLIF(TRIM(u.description), ''), u.reference_number),
+             1, d.total_centavos, d.total_centavos
+        FROM debt_obligations d
+        JOIN utangs u ON u.id = d.legacy_utang_id
+       WHERE NOT EXISTS (
+         SELECT 1 FROM debt_obligation_items i WHERE i.obligation_id = d.id
+       );
+    `);
+
+    await db.execAsync(`
+      INSERT OR IGNORE INTO debt_group_members
+        (obligation_id, customer_id, customer_name)
+      SELECT d.id, p.customer_id,
+             COALESCE(NULLIF(TRIM(c.first_name || ' ' || c.last_name), ''), 'Customer')
+        FROM utang_participants p
+        JOIN debt_obligations d ON d.legacy_utang_id = p.utang_id
+        JOIN customers c ON c.id = p.customer_id;
+    `);
+
+    await db.execAsync(`
+      INSERT OR IGNORE INTO debt_payments
+        (debt_account_id, amount_centavos, payment_date, remarks,
+         recorded_by, legacy_payment_id)
+      SELECT d.debt_account_id, CAST(ROUND(p.amount * 100) AS INTEGER),
+             p.payment_date, p.remarks, p.recorded_by, p.id
+        FROM utang_payments p
+        JOIN debt_obligations d ON d.legacy_utang_id = p.utang_id
+       WHERE p.amount > 0;
+    `);
+
+    await db.execAsync(`
+      INSERT OR IGNORE INTO payment_allocations
+        (payment_id, obligation_id, obligation_item_id, amount_centavos)
+      SELECT dp.id, d.id, i.id, dp.amount_centavos
+        FROM debt_payments dp
+        JOIN utang_payments old_payment ON old_payment.id = dp.legacy_payment_id
+        JOIN debt_obligations d ON d.legacy_utang_id = old_payment.utang_id
+        JOIN debt_obligation_items i ON i.obligation_id = d.id
+       WHERE i.id = (
+         SELECT MIN(first_item.id) FROM debt_obligation_items first_item
+          WHERE first_item.obligation_id = d.id
+       );
+    `);
+  });
 }
 
 /**

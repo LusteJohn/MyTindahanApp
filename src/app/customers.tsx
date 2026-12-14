@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -22,11 +22,18 @@ import {
 } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { StoreHeader } from "@/components/store-header";
+import { ProductUtangFormModal } from "@/components/product-utang-form-modal";
 import { routes } from "@backend/routes";
 import type { Customer } from "@backend/models/Customer";
 import type { CustomerGroup } from "@backend/models/CustomerGroup";
-import type { Utang, UtangMode } from "@backend/models/Utang";
 import type { CustomerGroupMember } from "@backend/models/CustomerGroupMember";
+import type { Product } from "@backend/models/Product";
+import type { Inventory } from "@backend/models/Inventory";
+import type {
+  DebtAccountSummary,
+  DebtCustomerLedger,
+  DebtPaymentStrategy,
+} from "@backend/models/DebtLedger";
 
 /**
  * Customers & Utang management screen.
@@ -34,11 +41,7 @@ import type { CustomerGroupMember } from "@backend/models/CustomerGroupMember";
  * Three tabs:
  *   Customers  - CRUD customer information
  *   Groups     - CRUD customer groups + manage members
- *   Utang      - record debts with 4 behaviours:
- *                  1. INDIVIDUAL - one customer owes the whole amount
- *                  2. SHARED     - two customers split (e.g. 50/50)
- *                  3. COMMON     - group shares, one designated payer
- *                  4. Partial payments - pay any amount, balance auto-calculated
+ *   Utang      - itemized customer credit, group collectors, and allocated payments
  *
  * UI follows the same MySariStore design language as products.tsx.
  */
@@ -65,7 +68,9 @@ export default function CustomersScreen() {
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [groups, setGroups] = useState<CustomerGroup[]>([]);
-  const [utangs, setUtangs] = useState<Utang[]>([]);
+  const [debtAccounts, setDebtAccounts] = useState<DebtAccountSummary[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [inventory, setInventory] = useState<Inventory[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,20 +80,28 @@ export default function CustomersScreen() {
   const [groupForm, setGroupForm] = useState(false);
   const [editingGroup, setEditingGroup] = useState<CustomerGroup | null>(null);
   const [utangForm, setUtangForm] = useState(false);
-  const [payUtang, setPayUtang] = useState<Utang | null>(null);
+  const [productUtangForm, setProductUtangForm] = useState(false);
+  const [payCustomer, setPayCustomer] = useState<Customer | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [c, g, u] = await Promise.all([
+      const [c, g, d, p, i] = await Promise.all([
         routes.customers.list(),
         routes.customerGroups.list(),
-        routes.utangs.list(),
+        routes.debtLedger.listAccounts(),
+        routes.products.list(),
+        routes.inventory.list(),
       ]);
       if (c.ok) setCustomers(c.data);
       else setError(c.error);
       if (g.ok) setGroups(g.data);
-      if (u.ok) setUtangs(u.data);
+      if (d.ok) setDebtAccounts(d.data);
+      else setError(d.error);
+      if (p.ok) setProducts(p.data);
+      else setError(p.error);
+      if (i.ok) setInventory(i.data);
+      else setError(i.error);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -214,13 +227,16 @@ export default function CustomersScreen() {
           />
         ) : (
           <UtangTab
-            utangs={utangs}
+            debtAccounts={debtAccounts}
             customers={customers}
-            groups={groups}
             refreshing={refreshing}
             onRefresh={reload}
-            onAdd={() => setUtangForm(true)}
-            onPay={(u) => setPayUtang(u)}
+            onAdd={() => setProductUtangForm(true)}
+            onAddOpeningBalance={() => setUtangForm(true)}
+            onPay={(customerId) => {
+              const customer = customers.find((item) => item.id === customerId);
+              if (customer) setPayCustomer(customer);
+            }}
           />
         )}
 
@@ -279,12 +295,25 @@ export default function CustomersScreen() {
         }}
       />
 
+      <ProductUtangFormModal
+        visible={productUtangForm}
+        customers={customers}
+        groups={groups}
+        products={products}
+        inventory={inventory}
+        onClose={() => setProductUtangForm(false)}
+        onSaved={() => {
+          setProductUtangForm(false);
+          load();
+        }}
+      />
+
       <PaymentModal
-        visible={payUtang != null}
-        utang={payUtang}
-        onClose={() => setPayUtang(null)}
+        visible={payCustomer != null}
+        customer={payCustomer}
+        onClose={() => setPayCustomer(null)}
         onPaid={() => {
-          setPayUtang(null);
+          setPayCustomer(null);
           load();
         }}
       />
@@ -634,30 +663,35 @@ function GroupsTab({
 }
 
 function UtangTab({
-  utangs,
+  debtAccounts,
   customers,
-  groups,
   refreshing,
   onRefresh,
   onAdd,
+  onAddOpeningBalance,
   onPay,
 }: {
-  utangs: Utang[];
+  debtAccounts: DebtAccountSummary[];
   customers: Customer[];
-  groups: CustomerGroup[];
   refreshing: boolean;
   onRefresh: () => void;
   onAdd: () => void;
-  onPay: (u: Utang) => void;
+  onAddOpeningBalance: () => void;
+  onPay: (customerId: number) => void;
 }) {
-  if (utangs.length === 0) {
+  if (debtAccounts.length === 0) {
     return (
       <View style={styles.center}>
         <ThemedText type="small" style={{ color: MUTED }}>
-          No utang recorded yet.
+          No customer debts recorded yet.
         </ThemedText>
-        <Pressable onPress={onAdd} style={styles.retryButton}>
-          <ThemedText type="linkPrimary">Record your first utang</ThemedText>
+        <Pressable onPress={onAdd} style={styles.debtActionPrimary}>
+          <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
+            Record product utang
+          </ThemedText>
+        </Pressable>
+        <Pressable onPress={onAddOpeningBalance} style={styles.retryButton}>
+          <ThemedText type="linkPrimary">Add an existing paper balance</ThemedText>
         </Pressable>
       </View>
     );
@@ -665,60 +699,77 @@ function UtangTab({
 
   return (
     <FlatList
-      data={utangs}
+      data={debtAccounts}
       keyExtractor={(item) => String(item.id)}
       contentContainerStyle={styles.listContent}
       refreshing={refreshing}
       onRefresh={onRefresh}
       ItemSeparatorComponent={() => <View style={styles.divider} />}
+      ListHeaderComponent={
+        <View style={styles.debtActions}>
+          <Pressable onPress={onAdd} style={styles.debtActionPrimary}>
+            <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
+              + New product utang
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            onPress={onAddOpeningBalance}
+            style={styles.debtActionSecondary}>
+            <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+              Add existing balance
+            </ThemedText>
+          </Pressable>
+        </View>
+      }
       renderItem={({ item }) => {
-        const statusColor =
-          item.status === "PAID"
-            ? GREEN
-            : item.status === "PARTIAL"
-              ? AMBER
-              : RED;
-        const statusBg =
-          item.status === "PAID"
-            ? GREEN_BG
-            : item.status === "PARTIAL"
-              ? AMBER_BG
-              : RED_BG;
-        const payer = customers.find((c) => c.id === item.payer_id);
+        const customer = customers.find((c) => c.id === item.customer_id);
+        if (!customer) return null;
+        const hasBalance = item.outstanding_centavos > 0;
         return (
           <View style={styles.row}>
+            <View style={styles.productAvatar}>
+              <ThemedText type="subtitle" style={styles.productAvatarText}>
+                {customer.first_name.charAt(0).toUpperCase()}
+              </ThemedText>
+            </View>
             <View style={styles.rowMiddle}>
               <ThemedText type="smallBold" style={styles.productName}>
-                {item.reference_number}
+                {customer.first_name} {customer.last_name}
               </ThemedText>
               <ThemedText type="small" style={{ color: MUTED }}>
-                {item.utang_mode}
-                {payer ? ` · Payer: ${payer.first_name}` : ""}
+                {item.obligation_count} debt record
+                {item.obligation_count === 1 ? "" : "s"}
+                {item.last_obligation_date
+                  ? ` · Latest ${formatDate(item.last_obligation_date)}`
+                  : ""}
               </ThemedText>
               <ThemedText type="small" style={{ color: MUTED }}>
-                Balance: ₱{item.remaining_balance.toFixed(2)} / ₱
-                {item.total_amount.toFixed(2)}
+                Balance: {formatPesos(item.outstanding_centavos)}
               </ThemedText>
             </View>
             <View style={styles.rowRight}>
-              <View style={[styles.stockPill, { backgroundColor: statusBg }]}>
-                <ThemedText type="smallBold" style={{ color: statusColor }}>
-                  {item.status}
+              <View
+                style={[
+                  styles.stockPill,
+                  { backgroundColor: hasBalance ? AMBER_BG : GREEN_BG },
+                ]}>
+                <ThemedText
+                  type="smallBold"
+                  style={{ color: hasBalance ? AMBER : GREEN }}>
+                  {hasBalance ? "OWES" : "PAID"}
                 </ThemedText>
               </View>
-              {item.status !== "PAID" ? (
-                <Pressable
-                  onPress={() => onPay(item)}
-                  hitSlop={6}
-                  style={({ pressed }) => [
-                    styles.stockPill,
-                    pressed && styles.pressed,
-                  ]}>
-                  <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
-                    Pay
-                  </ThemedText>
-                </Pressable>
-              ) : null}
+              <Pressable
+                onPress={() => onPay(item.customer_id)}
+                hitSlop={6}
+                style={({ pressed }) => [
+                  styles.stockPill,
+                  pressed && styles.pressed,
+                ]}>
+                <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                  {hasBalance ? "Pay / history" : "History"}
+                </ThemedText>
+              </Pressable>
             </View>
           </View>
         );
@@ -773,12 +824,10 @@ function CustomerFormModal({
   onDelete: (c: Customer) => void;
 }) {
   const theme = useTheme();
-  const [code, setCode] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [contact, setContact] = useState("");
   const [address, setAddress] = useState("");
-  const [creditLimit, setCreditLimit] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [initializedFor, setInitializedFor] = useState<number | null>(null);
@@ -786,29 +835,26 @@ function CustomerFormModal({
   const targetId = customer?.id ?? -1;
   if (visible && initializedFor !== targetId) {
     setInitializedFor(targetId);
-    setCode(customer?.customer_code ?? "");
     setFirstName(customer?.first_name ?? "");
     setLastName(customer?.last_name ?? "");
     setContact(customer?.contact_number ?? "");
     setAddress(customer?.address ?? "");
-    setCreditLimit(customer ? String(customer.credit_limit) : "");
     setError(null);
   }
 
   async function handleSave() {
     setError(null);
-    if (!code.trim()) return setError("Customer code is required");
     if (!firstName.trim()) return setError("First name is required");
     if (!lastName.trim()) return setError("Last name is required");
     setSaving(true);
     try {
       const payload = {
-        customer_code: code.trim(),
+        customer_code: customer?.customer_code,
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         contact_number: contact.trim() || null,
         address: address.trim() || null,
-        credit_limit: parseFloat(creditLimit) || 0,
+        credit_limit: customer?.credit_limit ?? 0,
       };
       const res = customer
         ? await routes.customers.update(customer.id, payload)
@@ -832,15 +878,6 @@ function CustomerFormModal({
         <ModalHeader title={customer ? "Edit Customer" : "Add Customer"} />
         <SafeAreaView style={[styles.flex, styles.sheet]} edges={["bottom"]}>
           <ScrollView contentContainerStyle={styles.formContent}>
-            <Field label="Customer code">
-              <TextInput
-                style={inputStyle(theme)}
-                value={code}
-                onChangeText={setCode}
-                placeholder="e.g. C001"
-                placeholderTextColor={MUTED}
-              />
-            </Field>
             <View style={styles.twoCol}>
               <View style={styles.flex}>
                 <Field label="First name">
@@ -882,16 +919,6 @@ function CustomerFormModal({
                 onChangeText={setAddress}
                 placeholder="Optional"
                 placeholderTextColor={MUTED}
-              />
-            </Field>
-            <Field label="Credit limit">
-              <TextInput
-                style={inputStyle(theme)}
-                value={creditLimit}
-                onChangeText={setCreditLimit}
-                placeholder="0.00"
-                placeholderTextColor={MUTED}
-                keyboardType="decimal-pad"
               />
             </Field>
 
@@ -1081,12 +1108,10 @@ function UtangFormModal({
   onSaved: () => void;
 }) {
   const theme = useTheme();
-  const [mode, setMode] = useState<UtangMode>("INDIVIDUAL");
-  const [reference, setReference] = useState("");
+  const [mode, setMode] = useState<"INDIVIDUAL" | "COMMON">("INDIVIDUAL");
   const [description, setDescription] = useState("");
   const [total, setTotal] = useState("");
   const [customerId, setCustomerId] = useState<number | null>(null);
-  const [customer2Id, setCustomer2Id] = useState<number | null>(null);
   const [groupId, setGroupId] = useState<number | null>(null);
   const [payerId, setPayerId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1106,11 +1131,9 @@ function UtangFormModal({
 
   function resetForOpen() {
     setMode("INDIVIDUAL");
-    setReference(`UT-${Date.now().toString().slice(-6)}`);
     setDescription("");
     setTotal("");
     setCustomerId(null);
-    setCustomer2Id(null);
     setGroupId(null);
     setPayerId(null);
     setGroupMembers([]);
@@ -1128,62 +1151,32 @@ function UtangFormModal({
   async function handleSave() {
     setError(null);
     const amount = parseFloat(total);
-    if (!reference.trim()) return setError("Reference number is required");
-    if (isNaN(amount) || amount < 0) return setError("Enter a valid total amount");
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return setError("Enter a balance greater than ₱0.00");
+    }
 
-    let participants: {
-      customer_id: number;
-      share_amount: number;
-      is_payer?: boolean;
-    }[] = [];
-
-    if (mode === "INDIVIDUAL") {
-      if (customerId == null) return setError("Select a customer");
-      participants = [{ customer_id: customerId, share_amount: amount, is_payer: true }];
-    } else if (mode === "SHARED") {
-      if (customerId == null || customer2Id == null)
-        return setError("Select two customers");
-      if (customerId === customer2Id)
-        return setError("Choose two different customers");
-      const half = amount / 2;
-      participants = [
-        { customer_id: customerId, share_amount: half, is_payer: true },
-        { customer_id: customer2Id, share_amount: half },
-      ];
-    } else {
-      // COMMON
-      if (groupId == null) return setError("Select a group");
-      if (payerId == null) return setError("Select the designated payer");
-      const res = await routes.customerGroups.getWithCustomers(groupId);
-      if (!res.ok) return setError(res.error);
-      const members = res.data.customers;
-      if (members.length === 0) return setError("Group has no members");
-      const share = amount / members.length;
-      participants = members.map((m) => ({
-        customer_id: m.id,
-        share_amount: share,
-        is_payer: m.id === payerId,
-      }));
+    const responsibleCustomerId =
+      mode === "INDIVIDUAL" ? customerId : payerId;
+    if (responsibleCustomerId == null) {
+      return setError(
+        mode === "INDIVIDUAL"
+          ? "Select a customer"
+          : "Select the responsible collector",
+      );
+    }
+    if (mode === "COMMON" && groupId == null) {
+      return setError("Select a group");
     }
 
     setSaving(true);
     try {
-      const res = await routes.utangs.create({
-        utang: {
-          reference_number: reference.trim(),
-          utang_mode: mode,
-          customer_id: mode === "INDIVIDUAL" ? customerId : null,
-          group_id: mode === "COMMON" ? groupId : null,
-          payer_id:
-            mode === "INDIVIDUAL"
-              ? customerId
-              : mode === "SHARED"
-                ? customerId
-                : payerId,
-          description: description.trim() || null,
-          total_amount: amount,
-        },
-        participants,
+      const res = await routes.debtLedger.create({
+        customer_id: responsibleCustomerId,
+        debt_type: mode,
+        group_id: mode === "COMMON" ? groupId : null,
+        description: description.trim() || "Opening balance",
+        items: [],
+        opening_balance_centavos: Math.round(amount * 100),
       });
       if (!res.ok) {
         setError(res.error);
@@ -1201,12 +1194,12 @@ function UtangFormModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <ThemedView style={styles.container}>
-        <ModalHeader title="Record Utang" />
+        <ModalHeader title="Record existing balance" />
         <SafeAreaView style={[styles.flex, styles.sheet]} edges={["bottom"]}>
           <ScrollView contentContainerStyle={styles.formContent}>
             <Field label="Utang type">
               <View style={styles.typeRow}>
-                {(["INDIVIDUAL", "SHARED", "COMMON"] as UtangMode[]).map((t) => (
+                {(["INDIVIDUAL", "COMMON"] as const).map((t) => (
                   <Pressable
                     key={t}
                     onPress={() => setMode(t)}
@@ -1224,33 +1217,18 @@ function UtangFormModal({
               </View>
             </Field>
 
-            <View style={styles.twoCol}>
-              <View style={styles.flex}>
-                <Field label="Reference #">
-                  <TextInput
-                    style={inputStyle(theme)}
-                    value={reference}
-                    onChangeText={setReference}
-                    placeholder="UT-0001"
-                    placeholderTextColor={MUTED}
-                  />
-                </Field>
-              </View>
-              <View style={styles.flex}>
-                <Field label="Total amount">
-                  <TextInput
-                    style={inputStyle(theme)}
-                    value={total}
-                    onChangeText={setTotal}
-                    placeholder="0.00"
-                    placeholderTextColor={MUTED}
-                    keyboardType="decimal-pad"
-                  />
-                </Field>
-              </View>
-            </View>
+            <Field label="Current balance (PHP)">
+              <TextInput
+                style={inputStyle(theme)}
+                value={total}
+                onChangeText={setTotal}
+                placeholder="0.00"
+                placeholderTextColor={MUTED}
+                keyboardType="decimal-pad"
+              />
+            </Field>
 
-            {mode === "INDIVIDUAL" ? (
+            {mode !== "COMMON" ? (
               <Field label="Customer">
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={styles.chipsRow}>
@@ -1274,55 +1252,6 @@ function UtangFormModal({
                   </View>
                 </ScrollView>
               </Field>
-            ) : mode === "SHARED" ? (
-              <>
-                <Field label="Customer 1">
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    <View style={styles.chipsRow}>
-                      {customers.map((c) => (
-                        <Pressable
-                          key={c.id}
-                          onPress={() => setCustomerId(c.id)}
-                          style={[
-                            styles.chip,
-                            customerId === c.id && styles.chipActive,
-                          ]}>
-                          <ThemedText
-                            type="small"
-                            style={{
-                              color: customerId === c.id ? "#FFFFFF" : MUTED,
-                            }}>
-                            {c.first_name}
-                          </ThemedText>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </ScrollView>
-                </Field>
-                <Field label="Customer 2">
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    <View style={styles.chipsRow}>
-                      {customers.map((c) => (
-                        <Pressable
-                          key={c.id}
-                          onPress={() => setCustomer2Id(c.id)}
-                          style={[
-                            styles.chip,
-                            customer2Id === c.id && styles.chipActive,
-                          ]}>
-                          <ThemedText
-                            type="small"
-                            style={{
-                              color: customer2Id === c.id ? "#FFFFFF" : MUTED,
-                            }}>
-                            {c.first_name}
-                          </ThemedText>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </ScrollView>
-                </Field>
-              </>
             ) : (
               <>
                 <Field label="Group">
@@ -1352,7 +1281,7 @@ function UtangFormModal({
                     </View>
                   </ScrollView>
                 </Field>
-                <Field label="Designated payer">
+                <Field label="Responsible collector">
                   <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                     <View style={styles.chipsRow}>
                       {groupMembers.map((m) => (
@@ -1383,7 +1312,7 @@ function UtangFormModal({
                 style={inputStyle(theme)}
                 value={description}
                 onChangeText={setDescription}
-                placeholder="Optional"
+                placeholder="Optional note for this opening balance"
                 placeholderTextColor={MUTED}
               />
             </Field>
@@ -1432,41 +1361,86 @@ function UtangFormModal({
 
 function PaymentModal({
   visible,
-  utang,
+  customer,
   onClose,
   onPaid,
 }: {
   visible: boolean;
-  utang: Utang | null;
+  customer: Customer | null;
   onClose: () => void;
   onPaid: () => void;
 }) {
   const theme = useTheme();
   const [amount, setAmount] = useState("");
   const [remarks, setRemarks] = useState("");
+  const [strategy, setStrategy] =
+    useState<DebtPaymentStrategy>("OLDEST_FIRST");
+  const [targetObligationId, setTargetObligationId] = useState<number | null>(
+    null,
+  );
+  const [targetItemId, setTargetItemId] = useState<number | null>(null);
+  const [ledger, setLedger] = useState<DebtCustomerLedger | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const customerId = customer?.id;
+
+  useEffect(() => {
+    if (!visible || customerId == null) return;
+    let active = true;
+    routes.debtLedger
+      .getCustomerLedger(customerId)
+      .then((result) => {
+        if (!active) return;
+        if (result.ok) setLedger(result.data);
+        else setError(result.error);
+      })
+      .catch((caught: unknown) => {
+        if (active) {
+          setError(caught instanceof Error ? caught.message : String(caught));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [customerId, visible]);
 
   const [wasVisible, setWasVisible] = useState(false);
   if (visible && !wasVisible) {
     setWasVisible(true);
     setAmount("");
     setRemarks("");
+    setStrategy("OLDEST_FIRST");
+    setTargetObligationId(null);
+    setTargetItemId(null);
     setError(null);
   } else if (!visible && wasVisible) {
     setWasVisible(false);
   }
 
+  const currentLedger =
+    ledger?.customer_id === customer?.id ? ledger : null;
+
   async function handlePay() {
     setError(null);
-    if (!utang) return;
-    const value = parseFloat(amount);
+    if (!customer || !currentLedger) return;
+    const value = Math.round(Number(amount) * 100);
     if (isNaN(value) || value <= 0) return setError("Enter a valid amount");
+    if (strategy === "BY_DATE" && targetObligationId == null) {
+      return setError("Choose the debt date to apply this payment to");
+    }
+    if (strategy === "BY_PRODUCT" && targetItemId == null) {
+      return setError("Choose the product to pay first");
+    }
     setSaving(true);
     try {
-      const res = await routes.utangs.pay({
-        utang_id: utang.id,
-        amount: value,
+      const res = await routes.debtLedger.pay({
+        customer_id: customer.id,
+        amount_centavos: value,
+        strategy,
+        target_obligation_id:
+          strategy === "BY_DATE" ? targetObligationId ?? undefined : undefined,
+        target_item_id:
+          strategy === "BY_PRODUCT" ? targetItemId ?? undefined : undefined,
         remarks: remarks.trim() || null,
       });
       if (!res.ok) {
@@ -1485,36 +1459,169 @@ function PaymentModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <ThemedView style={styles.container}>
-        <ModalHeader title={`Payment: ${utang?.reference_number ?? ""}`} />
+        <ModalHeader
+          title={`Debt history: ${customer?.first_name ?? "Customer"}`}
+        />
         <SafeAreaView style={[styles.flex, styles.sheet]} edges={["bottom"]}>
           <ScrollView contentContainerStyle={styles.formContent}>
-            <View style={styles.balanceCard}>
-              <ThemedText type="small" style={{ color: MUTED }}>
-                Remaining balance
-              </ThemedText>
-              <ThemedText style={styles.balanceValue}>
-                ₱{(utang?.remaining_balance ?? 0).toFixed(2)}
-              </ThemedText>
-            </View>
-            <Field label="Amount to pay">
-              <TextInput
-                style={inputStyle(theme)}
-                value={amount}
-                onChangeText={setAmount}
-                placeholder="0.00"
-                placeholderTextColor={MUTED}
-                keyboardType="decimal-pad"
-              />
-            </Field>
-            <Field label="Remarks (optional)">
-              <TextInput
-                style={inputStyle(theme)}
-                value={remarks}
-                onChangeText={setRemarks}
-                placeholder="e.g. Partial payment"
-                placeholderTextColor={MUTED}
-              />
-            </Field>
+            {!currentLedger ? (
+              <View style={styles.center}>
+                <ActivityIndicator color={BRAND_PURPLE} />
+                <ThemedText type="small" style={{ color: MUTED }}>
+                  Loading debt history…
+                </ThemedText>
+              </View>
+            ) : (
+              <>
+                <View style={styles.balanceCard}>
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    Total outstanding
+                  </ThemedText>
+                  <ThemedText style={styles.balanceValue}>
+                    {formatPesos(currentLedger.outstanding_centavos)}
+                  </ThemedText>
+                </View>
+
+                {currentLedger.outstanding_centavos > 0 ? (
+                  <>
+                    <Field label="Payment allocation">
+                      <View style={styles.allocationModes}>
+                        <PillButton
+                          label="Oldest first"
+                          active={strategy === "OLDEST_FIRST"}
+                          onPress={() => setStrategy("OLDEST_FIRST")}
+                        />
+                        <PillButton
+                          label="By date"
+                          active={strategy === "BY_DATE"}
+                          onPress={() => setStrategy("BY_DATE")}
+                        />
+                        <PillButton
+                          label="By product"
+                          active={strategy === "BY_PRODUCT"}
+                          onPress={() => setStrategy("BY_PRODUCT")}
+                        />
+                      </View>
+                    </Field>
+
+                    {strategy === "BY_DATE" ? (
+                      <Field label="Choose the debt date">
+                        {currentLedger.obligations
+                          .filter((obligation) => obligation.remaining_centavos > 0)
+                          .map((obligation) => (
+                            <Pressable
+                              key={obligation.id}
+                              onPress={() =>
+                                setTargetObligationId(obligation.id)
+                              }
+                              style={[
+                                styles.allocationOption,
+                                targetObligationId === obligation.id &&
+                                  styles.allocationOptionActive,
+                              ]}>
+                              <ThemedText
+                                type="smallBold"
+                                style={styles.productName}>
+                                {formatDate(obligation.obligation_date)} ·{" "}
+                                {obligation.reference_number}
+                              </ThemedText>
+                              <ThemedText type="small" style={{ color: MUTED }}>
+                                Remaining{" "}
+                                {formatPesos(obligation.remaining_centavos)}
+                              </ThemedText>
+                            </Pressable>
+                          ))}
+                      </Field>
+                    ) : null}
+
+                    {strategy === "BY_PRODUCT" ? (
+                      <Field label="Choose a product to pay first">
+                        {currentLedger.items
+                          .filter((item) => item.remaining_centavos > 0)
+                          .map((item) => (
+                            <Pressable
+                              key={item.id}
+                              onPress={() => setTargetItemId(item.id)}
+                              style={[
+                                styles.allocationOption,
+                                targetItemId === item.id &&
+                                  styles.allocationOptionActive,
+                              ]}>
+                              <ThemedText
+                                type="smallBold"
+                                style={styles.productName}>
+                                {item.product_name} · {item.quantity}
+                              </ThemedText>
+                              <ThemedText type="small" style={{ color: MUTED }}>
+                                {formatDate(item.obligation_date)} ·{" "}
+                                {formatPesos(item.remaining_centavos)} left
+                              </ThemedText>
+                            </Pressable>
+                          ))}
+                      </Field>
+                    ) : null}
+
+                    {strategy !== "OLDEST_FIRST" ? (
+                      <ThemedText type="small" style={styles.allocationHint}>
+                        The selected date or product is paid first. Any
+                        remaining payment goes to the oldest unpaid products.
+                      </ThemedText>
+                    ) : null}
+
+                    <Field label="Amount received (PHP)">
+                      <TextInput
+                        style={inputStyle(theme)}
+                        value={amount}
+                        onChangeText={setAmount}
+                        placeholder="0.00"
+                        placeholderTextColor={MUTED}
+                        keyboardType="decimal-pad"
+                      />
+                    </Field>
+                    <Field label="Note (optional)">
+                      <TextInput
+                        style={inputStyle(theme)}
+                        value={remarks}
+                        onChangeText={setRemarks}
+                        placeholder="Add a payment note"
+                        placeholderTextColor={MUTED}
+                      />
+                    </Field>
+                  </>
+                ) : (
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    This customer has no remaining balance.
+                  </ThemedText>
+                )}
+
+                <ThemedText type="smallBold" style={styles.sectionTitle}>
+                  Payment history
+                </ThemedText>
+                {currentLedger.payments.length === 0 ? (
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    No payments recorded yet.
+                  </ThemedText>
+                ) : (
+                  currentLedger.payments.map((payment) => (
+                    <View key={payment.id} style={styles.paymentHistoryRow}>
+                      <View style={styles.rowMiddle}>
+                        <ThemedText type="smallBold" style={styles.productName}>
+                          {formatDate(payment.payment_date)}
+                        </ThemedText>
+                        <ThemedText type="small" style={{ color: MUTED }}>
+                          {payment.allocation_summary ??
+                            payment.remarks ??
+                            "Payment received"}
+                        </ThemedText>
+                      </View>
+                      <ThemedText type="smallBold" style={{ color: GREEN }}>
+                        {formatPesos(payment.amount_centavos)}
+                      </ThemedText>
+                    </View>
+                  ))
+                )}
+              </>
+            )}
             {error ? (
               <ThemedText type="small" style={styles.errorText}>
                 {error}
@@ -1536,17 +1643,21 @@ function PaymentModal({
             </Pressable>
             <Pressable
               onPress={handlePay}
-              disabled={saving}
+              disabled={
+                saving ||
+                !currentLedger ||
+                currentLedger.outstanding_centavos === 0
+              }
               style={({ pressed }) => [
                 styles.footerButton,
                 { backgroundColor: BRAND_PURPLE },
-                pressed && styles.pressed,
+                (pressed || saving) && styles.pressed,
               ]}>
               {saving ? (
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
-                  Pay
+                  Record payment
                 </ThemedText>
               )}
             </Pressable>
@@ -1555,6 +1666,23 @@ function PaymentModal({
       </ThemedView>
     </Modal>
   );
+}
+
+function formatPesos(centavos: number): string {
+  return `₱${(centavos / 100).toLocaleString("en-PH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString("en-PH", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 }
 
 const styles = StyleSheet.create({
@@ -1641,8 +1769,34 @@ const styles = StyleSheet.create({
   },
   errorText: { color: RED, textAlign: "center" },
   retryButton: { paddingVertical: 4 },
+  sectionTitle: {
+    color: INK,
+    fontSize: 16,
+    marginTop: 8,
+    marginBottom: 2,
+  },
 
   listContent: { paddingHorizontal: 12 },
+  debtActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    paddingVertical: 12,
+  },
+  debtActionPrimary: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: BRAND_PURPLE,
+  },
+  debtActionSecondary: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: "#FFFFFF",
+  },
   divider: { height: 10, backgroundColor: "transparent" },
   row: {
     flexDirection: "row",
@@ -1752,6 +1906,37 @@ const styles = StyleSheet.create({
     borderColor: "#D7E8DE",
     backgroundColor: BRAND_LAVENDER,
     alignItems: "center",
+  },
+  allocationModes: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  allocationOption: {
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: "#FFFFFF",
+    gap: 3,
+  },
+  allocationOptionActive: {
+    borderColor: BRAND_PURPLE,
+    backgroundColor: BRAND_LAVENDER,
+  },
+  allocationHint: {
+    color: GREEN,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: GREEN_BG,
+  },
+  paymentHistoryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: StoreColors.line,
   },
   balanceCard: {
     alignItems: "center",

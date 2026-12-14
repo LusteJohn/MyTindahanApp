@@ -17,7 +17,8 @@ import { fail, run, type ControllerResult } from './result';
  * Distinguishes the three utang modes and supports partial payments:
  *   INDIVIDUAL - one customer owes the whole amount
  *   SHARED     - two customers split the total
- *   COMMON     - a group shares it, one designated payer is liable
+ *   COMMON     - a group purchase with one responsible payer; participation
+ *                alone does not create liability
  */
 
 const UTANG_MODES = ['INDIVIDUAL', 'SHARED', 'COMMON'];

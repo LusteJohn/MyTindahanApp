@@ -89,6 +89,15 @@ export type {
   NewUtangPayment,
 } from './UtangPayment';
 export type {
+  DebtType,
+  DebtPaymentStrategy,
+  DebtAccountSummary,
+  DebtObligation,
+  DebtObligationItemBalance,
+  DebtPaymentHistory,
+  DebtCustomerLedger,
+} from './DebtLedger';
+export type {
   CustomerWithGroups,
   CustomerGroupWithCustomers,
   CustomerGroupMemberDetail,

@@ -16,7 +16,8 @@ import type { UtangPayment, NewUtangPayment } from '../models/UtangPayment';
  * The three utang modes:
  *   INDIVIDUAL - one customer owes the whole amount
  *   SHARED     - two customers split the total (share_amount each)
- *   COMMON     - group members share it; one is the designated payer
+ *   COMMON     - group members are participants; one designated payer is
+ *                responsible for the complete amount
  *
  * `createUtang` writes the utang + its participants atomically.
  * `addPayment` records a partial payment and recalculates

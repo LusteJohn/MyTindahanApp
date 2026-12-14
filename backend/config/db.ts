@@ -10,7 +10,7 @@ import * as SQLite from 'expo-sqlite';
 
 export const DATABASE_NAME = 'mytindahan.db';
 
-export const DATABASE_VERSION = 5;
+export const DATABASE_VERSION = 6;
 
 /**
  * Table names kept in one place so models/services/controllers never
@@ -33,6 +33,12 @@ export const TABLES = {
   utangs: 'utangs',
   utangParticipants: 'utang_participants',
   utangPayments: 'utang_payments',
+  debtAccounts: 'debt_accounts',
+  debtObligations: 'debt_obligations',
+  debtObligationItems: 'debt_obligation_items',
+  debtGroupMembers: 'debt_group_members',
+  debtPayments: 'debt_payments',
+  paymentAllocations: 'payment_allocations',
 } as const;
 
 export type TableName = (typeof TABLES)[keyof typeof TABLES];

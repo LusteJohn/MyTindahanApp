@@ -35,21 +35,35 @@ export async function findByCode(customerCode: string): Promise<Customer | null>
 
 export async function create(customer: NewCustomer): Promise<number> {
   const db = await getDatabase();
-  const result = await db.runAsync(
-    `INSERT INTO ${TABLES.customers}
-       (customer_code, first_name, last_name, contact_number, address, credit_limit, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [
-      customer.customer_code,
-      customer.first_name,
-      customer.last_name,
-      customer.contact_number ?? null,
-      customer.address ?? null,
-      customer.credit_limit ?? 0,
-      customer.status ?? 'active',
-    ]
-  );
-  return result.lastInsertRowId;
+  let newCustomerId: number | null = null;
+  await db.withTransactionAsync(async () => {
+    const temporaryCode =
+      customer.customer_code?.trim() ||
+      `PENDING-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const result = await db.runAsync(
+      `INSERT INTO ${TABLES.customers}
+         (customer_code, first_name, last_name, contact_number, address, credit_limit, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        temporaryCode,
+        customer.first_name,
+        customer.last_name,
+        customer.contact_number ?? null,
+        customer.address ?? null,
+        customer.credit_limit ?? 0,
+        customer.status ?? 'active',
+      ]
+    );
+    newCustomerId = result.lastInsertRowId;
+    if (!customer.customer_code?.trim()) {
+      await db.runAsync(
+        `UPDATE ${TABLES.customers} SET customer_code = ? WHERE id = ?`,
+        [`AUTO-C-${Date.now().toString(36)}-${newCustomerId}`, newCustomerId]
+      );
+    }
+  });
+  if (newCustomerId == null) throw new Error('Failed to create customer');
+  return newCustomerId;
 }
 
 export async function update(id: number, customer: UpdateCustomer): Promise<void> {
@@ -80,6 +94,15 @@ export async function update(id: number, customer: UpdateCustomer): Promise<void
 
 export async function remove(id: number): Promise<void> {
   const db = await getDatabase();
+  const debtAccount = await db.getFirstAsync<{ id: number }>(
+    `SELECT id FROM ${TABLES.debtAccounts} WHERE customer_id = ?`,
+    [id]
+  );
+  if (debtAccount) {
+    throw new Error(
+      'Customers with debt history cannot be deleted. Keep the record for financial history.'
+    );
+  }
   await db.runAsync(`DELETE FROM ${TABLES.customers} WHERE id = ?`, [id]);
 }
 

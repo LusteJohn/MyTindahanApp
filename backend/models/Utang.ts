@@ -5,7 +5,8 @@
  * utang_mode:
  *   INDIVIDUAL - one customer is responsible for the entire amount
  *   SHARED     - two customers split the total (e.g. 50/50)
- *   COMMON     - a group shares the purchase, but one payer is liable
+ *   COMMON     - a group purchase with one responsible payer; participation
+ *                alone does not make a customer liable
  */
 
 export type UtangMode = 'INDIVIDUAL' | 'SHARED' | 'COMMON';
