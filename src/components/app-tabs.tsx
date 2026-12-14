@@ -3,7 +3,7 @@ import { StoreColors } from "@/constants/theme";
 
 /**
  * Bottom navigation following the MySariStore prototype:
- * Home · Products · Customers · Manage · Explore
+ * Home · Products · Customers · Utang · Manage · Explore
  * Cream bar, fresh-green active state, and soft neutral inactive tabs.
  */
 
@@ -45,6 +45,14 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Icon
           sf={{ default: "person.2", selected: "person.2.fill" }}
           md="group"
+        />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="utang">
+        <NativeTabs.Trigger.Label>Utang</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "creditcard", selected: "creditcard.fill" }}
+          md="receipt_long"
         />
       </NativeTabs.Trigger>
 

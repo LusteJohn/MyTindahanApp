@@ -11,10 +11,14 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
+import {
+  StoreSkeleton,
+  StoreSkeletonOverlay,
+} from "@/components/store-skeleton";
 import {
   BottomTabInset,
   MaxContentWidth,
@@ -22,13 +26,10 @@ import {
 } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { StoreHeader } from "@/components/store-header";
-import { ProductUtangFormModal } from "@/components/product-utang-form-modal";
 import { routes } from "@backend/routes";
 import type { Customer } from "@backend/models/Customer";
 import type { CustomerGroup } from "@backend/models/CustomerGroup";
 import type { CustomerGroupMember } from "@backend/models/CustomerGroupMember";
-import type { Product } from "@backend/models/Product";
-import type { Inventory } from "@backend/models/Inventory";
 import type {
   DebtAccountSummary,
   DebtCustomerLedger,
@@ -38,15 +39,14 @@ import type {
 /**
  * Customers & Utang management screen.
  *
- * Three tabs:
- *   Customers  - CRUD customer information
- *   Groups     - CRUD customer groups + manage members
- *   Utang      - itemized customer credit, group collectors, and allocated payments
+ * Customer mode manages customer and group records. Utang mode manages
+ * itemized credit, group collectors, and allocated payments.
  *
  * UI follows the same MySariStore design language as products.tsx.
  */
 
 type Tab = "customers" | "groups" | "utang";
+type CustomerManagementMode = "customers" | "utang";
 
 const BRAND_PURPLE = StoreColors.primary;
 const BRAND_DARK = StoreColors.header;
@@ -62,15 +62,19 @@ const RED = StoreColors.red;
 const RED_BG = StoreColors.redSoft;
 const SHEET_RADIUS = 28;
 
-export default function CustomersScreen() {
-  const [tab, setTab] = useState<Tab>("customers");
+export function CustomerManagementScreen({
+  mode,
+}: {
+  mode: CustomerManagementMode;
+}) {
+  const [tab, setTab] = useState<Tab>(
+    mode === "utang" ? "utang" : "customers",
+  );
   const [search, setSearch] = useState("");
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [groups, setGroups] = useState<CustomerGroup[]>([]);
   const [debtAccounts, setDebtAccounts] = useState<DebtAccountSummary[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [inventory, setInventory] = useState<Inventory[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,28 +84,21 @@ export default function CustomersScreen() {
   const [groupForm, setGroupForm] = useState(false);
   const [editingGroup, setEditingGroup] = useState<CustomerGroup | null>(null);
   const [utangForm, setUtangForm] = useState(false);
-  const [productUtangForm, setProductUtangForm] = useState(false);
   const [payCustomer, setPayCustomer] = useState<Customer | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [c, g, d, p, i] = await Promise.all([
+      const [c, g, d] = await Promise.all([
         routes.customers.list(),
         routes.customerGroups.list(),
         routes.debtLedger.listAccounts(),
-        routes.products.list(),
-        routes.inventory.list(),
       ]);
       if (c.ok) setCustomers(c.data);
       else setError(c.error);
       if (g.ok) setGroups(g.data);
       if (d.ok) setDebtAccounts(d.data);
       else setError(d.error);
-      if (p.ok) setProducts(p.data);
-      else setError(p.error);
-      if (i.ok) setInventory(i.data);
-      else setError(i.error);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -130,49 +127,54 @@ export default function CustomersScreen() {
   return (
     <View style={styles.container}>
       <StoreHeader
-        title="Customers & credit"
-        subtitle="Know your neighbors, keep credit clear."
-        count={customers.length}
-        eyebrow="MyTindahan · CUSTOMER BOOK"
+        title={mode === "utang" ? "Customer utang" : "Customers & credit"}
+        subtitle={
+          mode === "utang"
+            ? "Track customer balances and payments."
+            : "Know your neighbors, keep credit clear."
+        }
+        count={mode === "utang" ? debtAccounts.length : customers.length}
+        eyebrow={
+          mode === "utang"
+            ? "MyTindahan · CREDIT LEDGER"
+            : "MyTindahan · CUSTOMER BOOK"
+        }
       />
 
       <View style={styles.body}>
-        <View style={styles.searchWrap}>
-          <View style={styles.searchBox}>
-            <ThemedText style={styles.searchIcon}>⌕</ThemedText>
-            <TextInput
-              style={styles.searchInput}
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search customers"
-              placeholderTextColor={MUTED}
-              returnKeyType="search"
-            />
-          </View>
-        </View>
+        {mode === "customers" ? (
+          <>
+            <View style={styles.searchWrap}>
+              <View style={styles.searchBox}>
+                <ThemedText style={styles.searchIcon}>⌕</ThemedText>
+                <TextInput
+                  style={styles.searchInput}
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Search customers"
+                  placeholderTextColor={MUTED}
+                  returnKeyType="search"
+                />
+              </View>
+            </View>
 
-        <View style={styles.pillRow}>
-          <PillButton
-            label="Customers"
-            active={tab === "customers"}
-            onPress={() => setTab("customers")}
-          />
-          <PillButton
-            label="Groups"
-            active={tab === "groups"}
-            onPress={() => setTab("groups")}
-          />
-          <PillButton
-            label="Utang"
-            active={tab === "utang"}
-            onPress={() => setTab("utang")}
-          />
-        </View>
+            <View style={styles.pillRow}>
+              <PillButton
+                label="Customers"
+                active={tab === "customers"}
+                onPress={() => setTab("customers")}
+              />
+              <PillButton
+                label="Groups"
+                active={tab === "groups"}
+                onPress={() => setTab("groups")}
+              />
+            </View>
+          </>
+        ) : null}
 
         {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={BRAND_PURPLE} />
-          </View>
+          <StoreSkeleton variant="list" />
         ) : error ? (
           <View style={styles.center}>
             <ThemedText type="small" style={styles.errorText}>
@@ -182,66 +184,73 @@ export default function CustomersScreen() {
               <ThemedText type="linkPrimary">Retry</ThemedText>
             </Pressable>
           </View>
-        ) : tab === "customers" ? (
-          <FlatList
-            data={filteredCustomers}
-            keyExtractor={(item) => String(item.id)}
-            contentContainerStyle={styles.listContent}
-            refreshing={refreshing}
-            onRefresh={reload}
-            ItemSeparatorComponent={() => <View style={styles.divider} />}
-            ListEmptyComponent={
-              <View style={styles.center}>
-                <ThemedText type="small" style={{ color: MUTED }}>
-                  No customers yet. Tap + to add one.
-                </ThemedText>
-              </View>
-            }
-            renderItem={({ item }) => (
-              <CustomerRow
-                customer={item}
-                onEdit={() => {
-                  setEditingCustomer(item);
-                  setCustomerForm(true);
+        ) : (
+          <View style={styles.flex}>
+            {mode === "utang" ? (
+              <UtangTab
+                debtAccounts={debtAccounts}
+                customers={customers}
+                refreshing={refreshing}
+                onRefresh={reload}
+                onAdd={() => router.push("/product-utang")}
+                onAddOpeningBalance={() => setUtangForm(true)}
+                onPay={(customerId) => {
+                  const customer = customers.find(
+                    (item) => item.id === customerId,
+                  );
+                  if (customer) setPayCustomer(customer);
                 }}
-                onDelete={() => confirmDeleteCustomer(item)}
+              />
+            ) : tab === "customers" ? (
+              <FlatList
+                data={filteredCustomers}
+                keyExtractor={(item) => String(item.id)}
+                contentContainerStyle={styles.listContent}
+                refreshing={refreshing}
+                onRefresh={reload}
+                ItemSeparatorComponent={() => <View style={styles.divider} />}
+                ListEmptyComponent={
+                  <View style={styles.center}>
+                    <ThemedText type="small" style={{ color: MUTED }}>
+                      No customers yet. Tap + to add one.
+                    </ThemedText>
+                  </View>
+                }
+                renderItem={({ item }) => (
+                  <CustomerRow
+                    customer={item}
+                    onEdit={() => {
+                      setEditingCustomer(item);
+                      setCustomerForm(true);
+                    }}
+                    onDelete={() => confirmDeleteCustomer(item)}
+                  />
+                )}
+                ListFooterComponent={<View style={{ height: BottomTabInset + 90 }} />}
+              />
+            ) : (
+              <GroupsTab
+                groups={groups}
+                customers={customers}
+                refreshing={refreshing}
+                onRefresh={reload}
+                onAdd={() => {
+                  setEditingGroup(null);
+                  setGroupForm(true);
+                }}
+                onEdit={(g) => {
+                  setEditingGroup(g);
+                  setGroupForm(true);
+                }}
+                onDelete={confirmDeleteGroup}
               />
             )}
-            ListFooterComponent={<View style={{ height: BottomTabInset + 90 }} />}
-          />
-        ) : tab === "groups" ? (
-          <GroupsTab
-            groups={groups}
-            customers={customers}
-            refreshing={refreshing}
-            onRefresh={reload}
-            onAdd={() => {
-              setEditingGroup(null);
-              setGroupForm(true);
-            }}
-            onEdit={(g) => {
-              setEditingGroup(g);
-              setGroupForm(true);
-            }}
-            onDelete={confirmDeleteGroup}
-          />
-        ) : (
-          <UtangTab
-            debtAccounts={debtAccounts}
-            customers={customers}
-            refreshing={refreshing}
-            onRefresh={reload}
-            onAdd={() => setProductUtangForm(true)}
-            onAddOpeningBalance={() => setUtangForm(true)}
-            onPay={(customerId) => {
-              const customer = customers.find((item) => item.id === customerId);
-              if (customer) setPayCustomer(customer);
-            }}
-          />
+            {refreshing ? <StoreSkeletonOverlay variant="list" /> : null}
+          </View>
         )}
 
         {/* Floating add button (hidden on utang tab, which has its own) */}
-        {tab !== "utang" ? (
+        {mode === "customers" ? (
           <Pressable
             onPress={() => {
               if (tab === "customers") {
@@ -291,19 +300,6 @@ export default function CustomersScreen() {
         onClose={() => setUtangForm(false)}
         onSaved={() => {
           setUtangForm(false);
-          load();
-        }}
-      />
-
-      <ProductUtangFormModal
-        visible={productUtangForm}
-        customers={customers}
-        groups={groups}
-        products={products}
-        inventory={inventory}
-        onClose={() => setProductUtangForm(false)}
-        onSaved={() => {
-          setProductUtangForm(false);
           load();
         }}
       />
