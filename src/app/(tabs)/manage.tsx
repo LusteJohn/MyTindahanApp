@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Modal,
   Pressable,
@@ -14,6 +13,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
+import {
+  StoreSkeleton,
+  StoreSkeletonOverlay,
+} from "@/components/store-skeleton";
 import { ThemedView } from "@/components/themed-view";
 import {
   BottomTabInset,
@@ -554,9 +557,7 @@ export default function ManageScreen() {
         </ScrollView>
 
         {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={BRAND_PURPLE} />
-          </View>
+          <StoreSkeleton variant="records" />
         ) : error ? (
           <View style={styles.center}>
             <ThemedText type="small" style={styles.errorText}>{error}</ThemedText>
@@ -720,6 +721,9 @@ export default function ManageScreen() {
             <View style={{ height: BottomTabInset + 24 }} />
           </ScrollView>
         )}
+        {!loading && !error && refreshing ? (
+          <StoreSkeletonOverlay variant="records" />
+        ) : null}
       </View>
 
       <Modal visible={formSection !== null} animationType="slide" onRequestClose={() => setFormSection(null)}>

@@ -1,19 +1,17 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet } from "react-native";
+import { Redirect } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { StoreColors } from "@/constants/theme";
 import { initializeBackend } from "@backend/seed";
 
-import LoginScreen from "./auth/login";
-
 /**
  * App entry screen.
  *
  * On mobile this initializes the on-device SQLite database if it does not
- * exist yet and seeds the default store-owner account, then renders the
- * login screen (`app/auth/login.tsx`).
+ * exist yet, then redirects to the home dashboard.
  */
 export default function Index() {
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
@@ -65,7 +63,7 @@ export default function Index() {
     );
   }
 
-  return <LoginScreen />;
+  return <Redirect href="/home" />;
 }
 
 const styles = StyleSheet.create({

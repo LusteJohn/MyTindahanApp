@@ -25,6 +25,10 @@ import {
 } from "@/constants/theme";
 import { StoreHeader } from "@/components/store-header";
 import {
+  StoreSkeleton,
+  StoreSkeletonOverlay,
+} from "@/components/store-skeleton";
+import {
   PRODUCT_CATALOG_IMAGES,
   PRODUCT_IMAGE_CATEGORIES,
   resolveProductImageSource,
@@ -215,9 +219,7 @@ export default function ProductsScreen() {
         </View>
 
         {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={BRAND_PURPLE} />
-          </View>
+          <StoreSkeleton variant="product-grid" />
         ) : error ? (
           <View style={styles.center}>
             <ThemedText type="small" style={styles.errorText}>
@@ -227,31 +229,40 @@ export default function ProductsScreen() {
               <ThemedText type="linkPrimary">Retry</ThemedText>
             </Pressable>
           </View>
-        ) : tab === "products" ? (
-          <ProductsList
-            products={products.filter((product) =>
-              product.product_name
-                .toLowerCase()
-                .includes(search.trim().toLowerCase()),
-            )}
-            onRefresh={() => {
-              setRefreshing(true);
-              load();
-            }}
-            refreshing={refreshing}
-            onEdit={openEditForm}
-            onDelete={handleDelete}
-            onMovement={openMovement}
-          />
         ) : (
-          <MovementsList
-            products={products}
-            onRefresh={() => {
-              setRefreshing(true);
-              load();
-            }}
-            refreshing={refreshing}
-          />
+          <View style={styles.flex}>
+            {tab === "products" ? (
+              <ProductsList
+                products={products.filter((product) =>
+                  product.product_name
+                    .toLowerCase()
+                    .includes(search.trim().toLowerCase()),
+                )}
+                onRefresh={() => {
+                  setRefreshing(true);
+                  load();
+                }}
+                refreshing={refreshing}
+                onEdit={openEditForm}
+                onDelete={handleDelete}
+                onMovement={openMovement}
+              />
+            ) : (
+              <MovementsList
+                products={products}
+                onRefresh={() => {
+                  setRefreshing(true);
+                  load();
+                }}
+                refreshing={refreshing}
+              />
+            )}
+            {refreshing ? (
+              <StoreSkeletonOverlay
+                variant={tab === "products" ? "product-grid" : "list"}
+              />
+            ) : null}
+          </View>
         )}
 
         {/* Floating add button */}
@@ -800,275 +811,318 @@ function ProductFormModal({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <ThemedView style={styles.container}>
-        <ModalHeader title={product ? "Edit Product" : "Add Product"} />
-        <SafeAreaView style={[styles.flex, styles.sheet]} edges={["bottom"]}>
-          <ScrollView contentContainerStyle={styles.formContent}>
-            <Field label="Product image">
-              <View style={styles.imagePickerRow}>
-                <View style={styles.imagePreview}>
-                  {imageSource ? (
-                    <Image
-                      source={imageSource}
-                      style={styles.imagePreviewImg}
-                      resizeMode="contain"
-                    />
-                  ) : (
-                    <ThemedText style={styles.imagePlaceholder}>📷</ThemedText>
-                  )}
-                </View>
-                <View style={styles.imageActions}>
-                  <Pressable
-                    onPress={takePhoto}
-                    style={({ pressed }) => [
-                      styles.imageActionButton,
-                      pressed && styles.pressed,
-                    ]}>
-                    <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
-                      Take photo
-                    </ThemedText>
-                  </Pressable>
-                  <Pressable
-                    onPress={pickImageFromLibrary}
-                    style={({ pressed }) => [
-                      styles.imageActionButton,
-                      pressed && styles.pressed,
-                    ]}>
-                    <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
-                      Upload
-                    </ThemedText>
-                  </Pressable>
-                  {imageUri ? (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View style={styles.productModalOverlay}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close product form"
+        />
+        <SafeAreaView
+          style={styles.productModalSafeArea}
+          edges={["bottom"]}
+        >
+          <ThemedView style={styles.productModalSheet}>
+            <View style={styles.productModalHandle} />
+            <View style={styles.productModalHeader}>
+              <ThemedText
+                type="subtitle"
+                style={[styles.headerTitle, styles.flex]}
+                numberOfLines={1}
+              >
+                {product ? "Edit Product" : "Add Product"}
+              </ThemedText>
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel="Close product form"
+                style={({ pressed }) => [
+                  styles.productModalClose,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                  Close
+                </ThemedText>
+              </Pressable>
+            </View>
+            <ScrollView
+              style={styles.productModalScroll}
+              contentContainerStyle={styles.formContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Field label="Product image">
+                <View style={styles.imagePickerRow}>
+                  <View style={styles.imagePreview}>
+                    {imageSource ? (
+                      <Image
+                        source={imageSource}
+                        style={styles.imagePreviewImg}
+                        resizeMode="contain"
+                      />
+                    ) : (
+                      <ThemedText style={styles.imagePlaceholder}>📷</ThemedText>
+                    )}
+                  </View>
+                  <View style={styles.imageActions}>
                     <Pressable
-                      onPress={confirmRemoveImage}
+                      onPress={takePhoto}
                       style={({ pressed }) => [
                         styles.imageActionButton,
                         pressed && styles.pressed,
                       ]}>
-                      <ThemedText type="smallBold" style={{ color: RED }}>
-                        Remove
+                      <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                        Take photo
                       </ThemedText>
                     </Pressable>
-                  ) : null}
-                  <Pressable
-                    onPress={() => setCatalogVisible((shown) => !shown)}
-                    accessibilityRole="button"
-                    style={({ pressed }) => [
-                      styles.imageActionButton,
-                      pressed && styles.pressed,
-                    ]}>
-                    <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
-                      {catalogVisible ? "Hide product catalog" : "Choose from catalog"}
-                    </ThemedText>
-                  </Pressable>
-                </View>
-              </View>
-              {catalogVisible ? (
-                <View style={styles.catalogPicker}>
-                  <TextInput
-                    style={inputStyle()}
-                    value={catalogSearch}
-                    onChangeText={setCatalogSearch}
-                    placeholder="Search product images"
-                    placeholderTextColor={MUTED}
-                    returnKeyType="search"
-                  />
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.catalogCategories}>
-                    {PRODUCT_IMAGE_CATEGORIES.map((category) => (
+                    <Pressable
+                      onPress={pickImageFromLibrary}
+                      style={({ pressed }) => [
+                        styles.imageActionButton,
+                        pressed && styles.pressed,
+                      ]}>
+                      <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                        Upload
+                      </ThemedText>
+                    </Pressable>
+                    {imageUri ? (
                       <Pressable
-                        key={category}
-                        onPress={() => setCatalogCategory(category)}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: catalogCategory === category }}
-                        style={[
-                          styles.catalogCategory,
-                          catalogCategory === category && styles.catalogCategorySelected,
+                        onPress={confirmRemoveImage}
+                        style={({ pressed }) => [
+                          styles.imageActionButton,
+                          pressed && styles.pressed,
                         ]}>
-                        <ThemedText
-                          type="smallBold"
-                          style={{
-                            color: catalogCategory === category ? "#FFFFFF" : BRAND_PURPLE,
-                          }}>
-                          {category}
+                        <ThemedText type="smallBold" style={{ color: RED }}>
+                          Remove
                         </ThemedText>
                       </Pressable>
-                    ))}
-                  </ScrollView>
-                  {filteredCatalogImages.length ? (
-                    <View style={styles.catalogGrid}>
-                      {filteredCatalogImages.map((image) => {
-                        const selected = imageUri === image.id;
-                        return (
-                          <Pressable
-                            key={image.id}
-                              onPress={() => {
-                                setImageUri(image.id);
-                                setCatalogVisible(false);
-                              }}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Select ${image.name}`}
-                            accessibilityState={{ selected }}
-                            style={({ pressed }) => [
-                              styles.catalogImageOption,
-                              selected && styles.catalogImageOptionSelected,
-                              pressed && styles.pressed,
-                            ]}>
-                            <Image
-                              source={image.source}
-                              style={styles.catalogImage}
-                              resizeMode="contain"
-                            />
-                            <ThemedText
-                              type="small"
-                              numberOfLines={2}
-                              style={styles.catalogImageName}>
-                              {image.name}
-                            </ThemedText>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  ) : (
-                    <ThemedText type="small" style={styles.catalogEmpty}>
-                      No product images match your search.
-                    </ThemedText>
-                  )}
+                    ) : null}
+                    <Pressable
+                      onPress={() => setCatalogVisible((shown) => !shown)}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.imageActionButton,
+                        pressed && styles.pressed,
+                      ]}>
+                      <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                        {catalogVisible ? "Hide product catalog" : "Choose from catalog"}
+                      </ThemedText>
+                    </Pressable>
+                  </View>
                 </View>
+                {catalogVisible ? (
+                  <View style={styles.catalogPicker}>
+                    <TextInput
+                      style={inputStyle()}
+                      value={catalogSearch}
+                      onChangeText={setCatalogSearch}
+                      placeholder="Search product images"
+                      placeholderTextColor={MUTED}
+                      returnKeyType="search"
+                    />
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.catalogCategories}>
+                      {PRODUCT_IMAGE_CATEGORIES.map((category) => (
+                        <Pressable
+                          key={category}
+                          onPress={() => setCatalogCategory(category)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: catalogCategory === category }}
+                          style={[
+                            styles.catalogCategory,
+                            catalogCategory === category && styles.catalogCategorySelected,
+                          ]}>
+                          <ThemedText
+                            type="smallBold"
+                            style={{
+                              color: catalogCategory === category ? "#FFFFFF" : BRAND_PURPLE,
+                            }}>
+                            {category}
+                          </ThemedText>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                    {filteredCatalogImages.length ? (
+                      <View style={styles.catalogGrid}>
+                        {filteredCatalogImages.map((image) => {
+                          const selected = imageUri === image.id;
+                          return (
+                            <Pressable
+                              key={image.id}
+                                onPress={() => {
+                                  setImageUri(image.id);
+                                  setCatalogVisible(false);
+                                }}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Select ${image.name}`}
+                              accessibilityState={{ selected }}
+                              style={({ pressed }) => [
+                                styles.catalogImageOption,
+                                selected && styles.catalogImageOptionSelected,
+                                pressed && styles.pressed,
+                              ]}>
+                              <Image
+                                source={image.source}
+                                style={styles.catalogImage}
+                                resizeMode="contain"
+                              />
+                              <ThemedText
+                                type="small"
+                                numberOfLines={2}
+                                style={styles.catalogImageName}>
+                                {image.name}
+                              </ThemedText>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ) : (
+                      <ThemedText type="small" style={styles.catalogEmpty}>
+                        No product images match your search.
+                      </ThemedText>
+                    )}
+                  </View>
+                ) : null}
+              </Field>
+
+              <Field label="Product name">
+                <TextInput
+                  style={inputStyle()}
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="e.g. Coca-Cola 1.5L"
+                  placeholderTextColor={MUTED}
+                />
+              </Field>
+
+              <Field label="Barcode">
+                <TextInput
+                  style={inputStyle()}
+                  value={barcode}
+                  onChangeText={setBarcode}
+                  placeholder="Optional"
+                  placeholderTextColor={MUTED}
+                  keyboardType="default"
+                />
+              </Field>
+
+              <View style={styles.twoCol}>
+                <View style={styles.flex}>
+                  <Field label="Cost price">
+                    <TextInput
+                      style={inputStyle()}
+                      value={costPrice}
+                      onChangeText={setCostPrice}
+                      placeholder="0.00"
+                      placeholderTextColor={MUTED}
+                      keyboardType="decimal-pad"
+                    />
+                  </Field>
+                </View>
+                <View style={styles.flex}>
+                  <Field label="Selling price">
+                    <TextInput
+                      style={inputStyle()}
+                      value={sellingPrice}
+                      onChangeText={setSellingPrice}
+                      placeholder="0.00"
+                      placeholderTextColor={MUTED}
+                      keyboardType="decimal-pad"
+                    />
+                  </Field>
+                </View>
+              </View>
+
+              <View style={styles.twoCol}>
+                <View style={styles.flex}>
+                  <Field label="Unit">
+                    <TextInput
+                      style={inputStyle()}
+                      value={unit}
+                      onChangeText={setUnit}
+                      placeholder="pc, bottle, pack..."
+                      placeholderTextColor={MUTED}
+                    />
+                  </Field>
+                </View>
+                <View style={styles.flex}>
+                  <Field label="Reorder level (optional)">
+                    <TextInput
+                      style={inputStyle()}
+                      value={reorder}
+                      onChangeText={setReorder}
+                      placeholder="e.g. 10"
+                      placeholderTextColor={MUTED}
+                      keyboardType="decimal-pad"
+                    />
+                  </Field>
+                </View>
+              </View>
+
+              {error ? (
+                <ThemedText type="small" style={styles.errorText}>
+                  {error}
+                </ThemedText>
               ) : null}
-            </Field>
 
-            <Field label="Product name">
-              <TextInput
-                style={inputStyle()}
-                value={name}
-                onChangeText={setName}
-                placeholder="e.g. Coca-Cola 1.5L"
-                placeholderTextColor={MUTED}
-              />
-            </Field>
+              {product ? (
+                <Pressable
+                  onPress={() => onDelete(product)}
+                  style={({ pressed }) => [
+                    styles.deleteButton,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <ThemedText type="smallBold" style={{ color: RED }}>
+                    Delete Product
+                  </ThemedText>
+                </Pressable>
+              ) : null}
+            </ScrollView>
 
-            <Field label="Barcode">
-              <TextInput
-                style={inputStyle()}
-                value={barcode}
-                onChangeText={setBarcode}
-                placeholder="Optional"
-                placeholderTextColor={MUTED}
-                keyboardType="default"
-              />
-            </Field>
-
-            <View style={styles.twoCol}>
-              <View style={styles.flex}>
-                <Field label="Cost price">
-                  <TextInput
-                    style={inputStyle()}
-                    value={costPrice}
-                    onChangeText={setCostPrice}
-                    placeholder="0.00"
-                    placeholderTextColor={MUTED}
-                    keyboardType="decimal-pad"
-                  />
-                </Field>
-              </View>
-              <View style={styles.flex}>
-                <Field label="Selling price">
-                  <TextInput
-                    style={inputStyle()}
-                    value={sellingPrice}
-                    onChangeText={setSellingPrice}
-                    placeholder="0.00"
-                    placeholderTextColor={MUTED}
-                    keyboardType="decimal-pad"
-                  />
-                </Field>
-              </View>
-            </View>
-
-            <View style={styles.twoCol}>
-              <View style={styles.flex}>
-                <Field label="Unit">
-                  <TextInput
-                    style={inputStyle()}
-                    value={unit}
-                    onChangeText={setUnit}
-                    placeholder="pc, bottle, pack..."
-                    placeholderTextColor={MUTED}
-                  />
-                </Field>
-              </View>
-              <View style={styles.flex}>
-                <Field label="Reorder level (optional)">
-                  <TextInput
-                    style={inputStyle()}
-                    value={reorder}
-                    onChangeText={setReorder}
-                    placeholder="e.g. 10"
-                    placeholderTextColor={MUTED}
-                    keyboardType="decimal-pad"
-                  />
-                </Field>
-              </View>
-            </View>
-
-            {error ? (
-              <ThemedText type="small" style={styles.errorText}>
-                {error}
-              </ThemedText>
-            ) : null}
-
-            {product ? (
+            <View style={styles.modalFooter}>
               <Pressable
-                onPress={() => onDelete(product)}
+                onPress={onClose}
                 style={({ pressed }) => [
-                  styles.deleteButton,
+                  styles.footerButton,
+                  styles.footerButtonOutline,
                   pressed && styles.pressed,
                 ]}
               >
-                <ThemedText type="smallBold" style={{ color: RED }}>
-                  Delete Product
+                <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                  Cancel
                 </ThemedText>
               </Pressable>
-            ) : null}
-          </ScrollView>
-
-          <View style={styles.modalFooter}>
-            <Pressable
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.footerButton,
-                styles.footerButtonOutline,
-                pressed && styles.pressed,
-              ]}
-            >
-              <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
-                Cancel
-              </ThemedText>
-            </Pressable>
-            <Pressable
-              onPress={handleSave}
-              disabled={saving}
-              style={({ pressed }) => [
-                styles.footerButton,
-                { backgroundColor: BRAND_PURPLE },
-                pressed && styles.pressed,
-              ]}
-            >
-              {saving ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
-                  Save
-                </ThemedText>
-              )}
-            </Pressable>
-          </View>
+              <Pressable
+                onPress={handleSave}
+                disabled={saving}
+                style={({ pressed }) => [
+                  styles.footerButton,
+                  { backgroundColor: BRAND_PURPLE },
+                  pressed && styles.pressed,
+                ]}
+              >
+                {saving ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
+                    Save
+                  </ThemedText>
+                )}
+              </Pressable>
+            </View>
+          </ThemedView>
         </SafeAreaView>
-      </ThemedView>
+      </View>
     </Modal>
   );
 }
@@ -1541,6 +1595,53 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: BRAND_PURPLE },
 
   // Modals
+  productModalOverlay: {
+    flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(18, 35, 29, 0.48)",
+  },
+  productModalSafeArea: {
+    flex: 1,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "flex-end",
+  },
+  productModalSheet: {
+    width: "100%",
+    maxWidth: MaxContentWidth,
+    height: "92%",
+    maxHeight: "92%",
+    paddingTop: 10,
+    overflow: "hidden",
+    borderTopLeftRadius: SHEET_RADIUS,
+    borderTopRightRadius: SHEET_RADIUS,
+    backgroundColor: SURFACE,
+  },
+  productModalHandle: {
+    width: 42,
+    height: 4,
+    alignSelf: "center",
+    marginBottom: 12,
+    borderRadius: 2,
+    backgroundColor: LINE,
+  },
+  productModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingBottom: 10,
+  },
+  productModalClose: {
+    minWidth: 58,
+    minHeight: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: "#F0EEE6",
+  },
+  productModalScroll: { flex: 1 },
   formContent: { padding: 20, gap: 12 },
   twoCol: { flexDirection: "row", gap: 12 },
   imagePickerRow: { flexDirection: "row", gap: 14, alignItems: "center" },
@@ -1574,6 +1675,7 @@ const styles = StyleSheet.create({
   },
   catalogCategorySelected: { backgroundColor: BRAND_PURPLE },
   catalogGrid: {
+    width: "100%",
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
@@ -1581,6 +1683,7 @@ const styles = StyleSheet.create({
   },
   catalogImageOption: {
     width: "48%",
+    minWidth: 0,
     alignItems: "center",
     padding: 5,
     borderWidth: 1,
@@ -1594,7 +1697,7 @@ const styles = StyleSheet.create({
   },
   catalogImage: {
     width: "100%",
-    aspectRatio: 1,
+    height: 128,
     borderRadius: 9,
     backgroundColor: BRAND_LAVENDER,
   },

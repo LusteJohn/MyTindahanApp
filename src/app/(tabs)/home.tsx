@@ -1,8 +1,8 @@
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   Image,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
@@ -10,6 +10,10 @@ import {
 import { router, useFocusEffect } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
+import {
+  StoreSkeleton,
+  StoreSkeletonOverlay,
+} from "@/components/store-skeleton";
 import { BottomTabInset, MaxContentWidth, StoreColors } from "@/constants/theme";
 import { StoreHeader } from "@/components/store-header";
 import type { Inventory } from "@backend/models/Inventory";
@@ -44,6 +48,7 @@ export default function HomeScreen() {
   const [inventory, setInventory] = useState<Inventory[]>([]);
   const [debtAccounts, setDebtAccounts] = useState<DebtAccountSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -63,6 +68,7 @@ export default function HomeScreen() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -71,6 +77,11 @@ export default function HomeScreen() {
       load();
     }, [load]),
   );
+
+  function reload() {
+    setRefreshing(true);
+    load();
+  }
 
   // Join inventory onto products by product_id.
   const stockByProduct = new Map<number, Inventory>();
@@ -113,9 +124,7 @@ export default function HomeScreen() {
 
       <View style={styles.body}>
         {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={BRAND_PURPLE} />
-          </View>
+          <StoreSkeleton variant="dashboard" />
         ) : error ? (
           <View style={styles.center}>
             <ThemedText type="small" style={styles.errorText}>
@@ -127,6 +136,13 @@ export default function HomeScreen() {
           </View>
         ) : (
           <ScrollView
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={reload}
+                tintColor={BRAND_PURPLE}
+              />
+            }
             contentContainerStyle={styles.scroll}
             showsVerticalScrollIndicator={false}>
             <View style={styles.hero}>
@@ -243,6 +259,9 @@ export default function HomeScreen() {
             <View style={{ height: BottomTabInset + 24 }} />
           </ScrollView>
         )}
+        {!loading && !error && refreshing ? (
+          <StoreSkeletonOverlay variant="dashboard" />
+        ) : null}
       </View>
     </View>
   );

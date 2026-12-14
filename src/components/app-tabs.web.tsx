@@ -28,6 +28,9 @@ export default function AppTabs() {
           <TabTrigger name="customers" href="/customers" asChild>
             <TabButton>Customers</TabButton>
           </TabTrigger>
+          <TabTrigger name="utang" href="/utang" asChild>
+            <TabButton>Utang</TabButton>
+          </TabTrigger>
           <TabTrigger name="manage" href="/manage" asChild>
             <TabButton>Manage</TabButton>
           </TabTrigger>
