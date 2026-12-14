@@ -1,19 +1,20 @@
 import { NativeTabs } from "expo-router/native-tabs";
+import { StoreColors } from "@/constants/theme";
 
 /**
  * Bottom navigation following the MySariStore prototype:
- * Home · Products · Explore
- * White bar, purple active icon + label, muted gray for inactive tabs.
+ * Home · Products · Customers · Manage · Explore
+ * Cream bar, fresh-green active state, and soft neutral inactive tabs.
  */
 
-const BRAND_PURPLE = "#4B1FA8";
-const BRAND_LAVENDER = "#F1ECFA";
-const MUTED = "#8B849A";
+const BRAND_PURPLE = StoreColors.primary;
+const BRAND_LAVENDER = StoreColors.greenSoft;
+const MUTED = StoreColors.muted;
 
 export default function AppTabs() {
   return (
     <NativeTabs
-      backgroundColor="#FFFFFF"
+      backgroundColor={StoreColors.background}
       tintColor={BRAND_PURPLE}
       iconColor={{ default: MUTED, selected: BRAND_PURPLE }}
       indicatorColor={BRAND_LAVENDER}
@@ -36,6 +37,22 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Icon
           sf={{ default: "shippingbox", selected: "shippingbox.fill" }}
           md="inventory_2"
+        />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="customers">
+        <NativeTabs.Trigger.Label>Customers</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "person.2", selected: "person.2.fill" }}
+          md="group"
+        />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="manage">
+        <NativeTabs.Trigger.Label>Manage</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "square.grid.2x2", selected: "square.grid.2x2.fill" }}
+          md="dashboard"
         />
       </NativeTabs.Trigger>
 

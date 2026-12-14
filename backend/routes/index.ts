@@ -20,6 +20,7 @@ import * as purchaseOrders from '../controllers/purchaseOrderController';
 import * as purchaseOrderItems from '../controllers/purchaseOrderItemController';
 import * as sales from '../controllers/saleController';
 import * as saleItems from '../controllers/saleItemController';
+import * as utangs from '../controllers/utangController';
 
 export const userRoutes = {
   list: () => users.listUsers(),
@@ -160,6 +161,20 @@ export const saleItemRoutes = {
   remove: (id: number) => saleItems.deleteItem(id),
 };
 
+export const utangRoutes = {
+  list: () => utangs.listUtangs(),
+  get: (id: number) => utangs.getUtang(id),
+  getWithDetails: (id: number) => utangs.getUtangWithDetails(id),
+  // Creates an utang (INDIVIDUAL / SHARED / COMMON) atomically.
+  create: (input: Parameters<typeof utangs.createUtang>[0]) =>
+    utangs.createUtang(input),
+  // Records a partial payment; remaining balance is recalculated.
+  pay: (input: Parameters<typeof utangs.payUtang>[0]) => utangs.payUtang(input),
+  update: (id: number, input: Parameters<typeof utangs.editUtang>[1]) =>
+    utangs.editUtang(id, input),
+  remove: (id: number) => utangs.deleteUtang(id),
+};
+
 /**
  * Single entry point grouping every route namespace.
  * Import this to reach the whole backend from one place.
@@ -178,6 +193,7 @@ export const routes = {
   purchaseOrderItems: purchaseOrderItemRoutes,
   sales: saleRoutes,
   saleItems: saleItemRoutes,
+  utangs: utangRoutes,
 } as const;
 
 export type Routes = typeof routes;

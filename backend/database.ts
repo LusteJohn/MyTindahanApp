@@ -19,6 +19,9 @@ import { DATABASE_VERSION, dbConfig, openDatabase } from './config/db';
  *  - purchase_order_items   Line items belonging to a purchase order
  *  - sales                  Buy & sell transactions (cash/credit)
  *  - sale_items             Line items belonging to a sale
+ *  - utangs                 Debts / credit (individual, shared, common)
+ *  - utang_participants     Who owes what share of an utang
+ *  - utang_payments         Partial payment log for an utang
  */
 
 export const CREATE_USERS_TABLE = `
@@ -205,6 +208,69 @@ CREATE TABLE IF NOT EXISTS sale_items (
 );
 `;
 
+/* ------------------------------------------------------------------ *
+ * Utang (debts / credit) module
+ *
+ * utang_mode:
+ *   INDIVIDUAL - one customer is responsible for the entire amount
+ *   SHARED     - two customers split the total (e.g. 50/50)
+ *   COMMON     - a group shares the purchase, but one payer is liable
+ *
+ * amount_paid / remaining_balance are kept in sync on every payment.
+ * status: UNPAID -> PARTIAL -> PAID (derived from remaining_balance).
+ * ------------------------------------------------------------------ */
+
+export const CREATE_UTANGS_TABLE = `
+CREATE TABLE IF NOT EXISTS utangs (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  reference_number  TEXT    NOT NULL UNIQUE,
+  utang_mode        TEXT    NOT NULL CHECK (utang_mode IN ('INDIVIDUAL', 'SHARED', 'COMMON')),
+  customer_id       INTEGER,
+  group_id          INTEGER,
+  payer_id          INTEGER,
+  description       TEXT,
+  total_amount      REAL    NOT NULL DEFAULT 0,
+  amount_paid       REAL    NOT NULL DEFAULT 0,
+  remaining_balance REAL    NOT NULL DEFAULT 0,
+  status            TEXT    NOT NULL DEFAULT 'UNPAID' CHECK (status IN ('UNPAID', 'PARTIAL', 'PAID')),
+  due_date          TEXT,
+  created_by        INTEGER,
+  created_at        TEXT    NOT NULL DEFAULT (datetime('now')),
+  updated_at        TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE SET NULL,
+  FOREIGN KEY (group_id) REFERENCES customer_groups (id) ON DELETE SET NULL,
+  FOREIGN KEY (payer_id) REFERENCES customers (id) ON DELETE SET NULL,
+  FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+);
+`;
+
+export const CREATE_UTANG_PARTICIPANTS_TABLE = `
+CREATE TABLE IF NOT EXISTS utang_participants (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  utang_id    INTEGER NOT NULL,
+  customer_id INTEGER NOT NULL,
+  share_amount REAL   NOT NULL DEFAULT 0,
+  is_payer    INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (utang_id) REFERENCES utangs (id) ON DELETE CASCADE,
+  FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE
+);
+`;
+
+export const CREATE_UTANG_PAYMENTS_TABLE = `
+CREATE TABLE IF NOT EXISTS utang_payments (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  utang_id    INTEGER NOT NULL,
+  amount      REAL    NOT NULL,
+  payment_date TEXT   NOT NULL DEFAULT (datetime('now')),
+  remarks     TEXT,
+  recorded_by INTEGER,
+  created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (utang_id) REFERENCES utangs (id) ON DELETE CASCADE,
+  FOREIGN KEY (recorded_by) REFERENCES users (id) ON DELETE SET NULL
+);
+`;
+
 const SCHEMA_STATEMENTS = [
   CREATE_USERS_TABLE,
   CREATE_CUSTOMERS_TABLE,
@@ -219,6 +285,9 @@ const SCHEMA_STATEMENTS = [
   CREATE_PURCHASE_ORDER_ITEMS_TABLE,
   CREATE_SALES_TABLE,
   CREATE_SALE_ITEMS_TABLE,
+  CREATE_UTANGS_TABLE,
+  CREATE_UTANG_PARTICIPANTS_TABLE,
+  CREATE_UTANG_PAYMENTS_TABLE,
 ];
 
 let dbInstance: SQLiteDatabase | null = null;

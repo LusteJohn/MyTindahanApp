@@ -9,11 +9,11 @@ import { Platform } from 'react-native';
 
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: '#183A32',
+    background: '#FFF9F0',
+    backgroundElement: '#FFFFFF',
+    backgroundSelected: '#DDF2E8',
+    textSecondary: '#71827A',
   },
   dark: {
     text: '#ffffff',
@@ -22,6 +22,22 @@ export const Colors = {
     backgroundSelected: '#2E3135',
     textSecondary: '#B0B4BA',
   },
+} as const;
+
+export const StoreColors = {
+  primary: '#168F70',
+  header: '#E5F5EF',
+  pale: '#EAF6F0',
+  background: '#FFF9F0',
+  surface: '#FFFFFF',
+  ink: '#183A32',
+  muted: '#71827A',
+  line: '#E9EDE5',
+  greenSoft: '#E3F4EC',
+  amber: '#AE740F',
+  amberSoft: '#FFF2D6',
+  red: '#C94C43',
+  redSoft: '#FCEBE7',
 } as const;
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;

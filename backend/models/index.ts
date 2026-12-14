@@ -73,6 +73,22 @@ export type {
   UpdateSaleItem,
 } from './SaleItem';
 export type {
+  Utang,
+  NewUtang,
+  UpdateUtang,
+  UtangMode,
+  UtangStatus,
+  UtangWithDetails,
+} from './Utang';
+export type {
+  UtangParticipant,
+  NewUtangParticipant,
+} from './UtangParticipant';
+export type {
+  UtangPayment,
+  NewUtangPayment,
+} from './UtangPayment';
+export type {
   CustomerWithGroups,
   CustomerGroupWithCustomers,
   CustomerGroupMemberDetail,

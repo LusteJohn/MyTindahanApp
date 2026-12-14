@@ -8,11 +8,11 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
-import { MaxContentWidth } from "@/constants/theme";
+import { MaxContentWidth, StoreColors } from "@/constants/theme";
+import { StoreHeader } from "@/components/store-header";
 import { routes } from "@backend/routes";
 
 /**
@@ -25,16 +25,14 @@ import { routes } from "@backend/routes";
  *   username: owner
  *   password: owner123
  *
- * UI follows the same MySariStore design language as products.tsx:
- * dark purple header, rounded white sheet, lavender accents.
+ * UI follows the fresh mint-and-cream grocery style used throughout the app.
  */
 
-const BRAND_PURPLE = "#4B1FA8";
-const BRAND_DARK = "#24145F";
-const BRAND_LAVENDER = "#F1ECFA";
-const SURFACE = "#FFFFFF";
-const INK = "#1E1637";
-const MUTED = "#7B7590";
+const BRAND_PURPLE = StoreColors.primary;
+const BRAND_LAVENDER = StoreColors.pale;
+const SURFACE = StoreColors.background;
+const INK = StoreColors.ink;
+const MUTED = StoreColors.muted;
 const SHEET_RADIUS = 28;
 
 export default function LoginScreen() {
@@ -63,20 +61,12 @@ export default function LoginScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Dark purple header area */}
-      <SafeAreaView edges={["top"]} style={styles.headerSafe}>
-        <View style={styles.header}>
-          <ThemedText style={styles.brandSmall}>MyTindahan</ThemedText>
-          <ThemedText type="subtitle" style={styles.headerTitle}>
-            Sari-Sari Store
-          </ThemedText>
-          <ThemedText style={styles.headerSubtitle}>
-            Sign in to manage your store
-          </ThemedText>
-        </View>
-      </SafeAreaView>
+      <StoreHeader
+        title="Welcome back"
+        subtitle="Sign in to keep your store running smoothly."
+        eyebrow="MyTindahan · STORE OWNER LOGIN"
+      />
 
-      {/* Rounded white sheet */}
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.sheetWrap}>
@@ -93,7 +83,7 @@ export default function LoginScreen() {
             value={username}
             onChangeText={setUsername}
             placeholder="owner"
-            placeholderTextColor="#8B849A"
+            placeholderTextColor={MUTED}
             autoCapitalize="none"
             autoCorrect={false}
             editable={!loading}
@@ -107,7 +97,7 @@ export default function LoginScreen() {
             value={password}
             onChangeText={setPassword}
             placeholder="••••••••"
-            placeholderTextColor="#8B849A"
+            placeholderTextColor={MUTED}
             secureTextEntry
             editable={!loading}
             onSubmitEditing={handleLogin}
@@ -148,18 +138,6 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: SURFACE },
-  headerSafe: { backgroundColor: BRAND_DARK },
-  header: {
-    paddingHorizontal: 24,
-    paddingTop: 28,
-    paddingBottom: 54,
-    backgroundColor: BRAND_DARK,
-    gap: 4,
-  },
-  brandSmall: { color: "rgba(255,255,255,0.7)", fontSize: 13, fontWeight: "600" },
-  headerTitle: { color: "#FFFFFF", fontSize: 30, fontWeight: "800" },
-  headerSubtitle: { color: "rgba(255,255,255,0.75)", fontSize: 14 },
-
   sheetWrap: { flex: 1 },
   sheet: {
     flex: 1,
@@ -187,15 +165,15 @@ const styles = StyleSheet.create({
   label: { color: INK, marginTop: 12, marginBottom: 6 },
   input: {
     borderWidth: 1,
-    borderColor: "#E4DCEE",
-    backgroundColor: "#FBFAFE",
+    borderColor: StoreColors.line,
+    backgroundColor: "#FFFFFF",
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 14,
     fontSize: 16,
     color: INK,
   },
-  errorText: { color: "#c0392b", marginTop: 12 },
+  errorText: { color: StoreColors.red, marginTop: 12 },
   button: {
     marginTop: 24,
     paddingVertical: 16,
