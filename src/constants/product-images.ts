@@ -21,7 +21,7 @@ export const PRODUCT_CATALOG_IMAGES: ProductCatalogImage[] = [
   { id: "catalog:canned_goods/555_tuna_adobo.jpg", name: "555 Tuna Adobo", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/555_tuna_adobo.jpg") },
   { id: "catalog:canned_goods/555_tuna_afritada.jpg", name: "555 Tuna Afritada", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/555_tuna_afritada.jpg") },
   { id: "catalog:canned_goods/555_tuna_caldereta.jpg", name: "555 Tuna Caldereta", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/555_tuna_caldereta.jpg") },
-  { id: "catalog:canned_goods/555_tuna_flakes_&_oil.jpeg", name: "555 Tuna Flakes & Oil", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/555_tuna_flakes_&_oil.jpeg") },
+  { id: "catalog:canned_goods/555_tuna_flakes_&_oil.jpeg", name: "555 Tuna Flakes & Oil", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/555_tuna_flakes_and_oil.jpeg") },
   { id: "catalog:canned_goods/555_tuna_mechado.jpg", name: "555 Tuna Mechado", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/555_tuna_mechado.jpg") },
   { id: "catalog:canned_goods/argentina_beef_loaf.jpeg", name: "Argentina Beef Loaf", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/argentina_beef_loaf.jpeg") },
   { id: "catalog:canned_goods/argentina_corn_beef.jpeg", name: "Argentina Corn Beef", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/argentina_corn_beef.jpeg") },
@@ -65,7 +65,7 @@ export const PRODUCT_CATALOG_IMAGES: ProductCatalogImage[] = [
   { id: "catalog:noodles/lucky_me_pc_extra_hot_chili.webp", name: "Lucky Me PC Extra Hot Chili", category: "Noodles", source: require("../../assets/images/product_images/noodles/lucky_me_pc_extra_hot_chili.webp") },
   { id: "catalog:noodles/lucky_me_pc_kalamansi.webp", name: "Lucky Me PC Kalamansi", category: "Noodles", source: require("../../assets/images/product_images/noodles/lucky_me_pc_kalamansi.webp") },
   { id: "catalog:noodles/lucky_me_pc_org.webp", name: "Lucky Me PC Org", category: "Noodles", source: require("../../assets/images/product_images/noodles/lucky_me_pc_org.webp") },
-  { id: "catalog:noodles/lucky_me_pc_sweet_&_spicy.webp", name: "Lucky Me PC Sweet & Spicy", category: "Noodles", source: require("../../assets/images/product_images/noodles/lucky_me_pc_sweet_&_spicy.webp") },
+  { id: "catalog:noodles/lucky_me_pc_sweet_&_spicy.webp", name: "Lucky Me PC Sweet & Spicy", category: "Noodles", source: require("../../assets/images/product_images/noodles/lucky_me_pc_sweet_and_spicy.webp") },
 ];
 
 const productImageSources = new Map<string, ImageSourcePropType>(
