@@ -21,6 +21,7 @@ import * as purchaseOrderItems from '../controllers/purchaseOrderItemController'
 import * as sales from '../controllers/saleController';
 import * as saleItems from '../controllers/saleItemController';
 import * as utangs from '../controllers/utangController';
+import * as debtLedger from '../controllers/debtLedgerController';
 
 export const userRoutes = {
   list: () => users.listUsers(),
@@ -175,6 +176,16 @@ export const utangRoutes = {
   remove: (id: number) => utangs.deleteUtang(id),
 };
 
+export const debtLedgerRoutes = {
+  listAccounts: () => debtLedger.listDebtAccounts(),
+  getCustomerLedger: (customerId: number) =>
+    debtLedger.getCustomerLedger(customerId),
+  create: (input: Parameters<typeof debtLedger.createDebt>[0]) =>
+    debtLedger.createDebt(input),
+  pay: (input: Parameters<typeof debtLedger.recordDebtPayment>[0]) =>
+    debtLedger.recordDebtPayment(input),
+};
+
 /**
  * Single entry point grouping every route namespace.
  * Import this to reach the whole backend from one place.
@@ -194,6 +205,7 @@ export const routes = {
   sales: saleRoutes,
   saleItems: saleItemRoutes,
   utangs: utangRoutes,
+  debtLedger: debtLedgerRoutes,
 } as const;
 
 export type Routes = typeof routes;

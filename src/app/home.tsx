@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,7 @@ import { BottomTabInset, MaxContentWidth, StoreColors } from "@/constants/theme"
 import { StoreHeader } from "@/components/store-header";
 import type { Inventory } from "@backend/models/Inventory";
 import type { Product } from "@backend/models/Product";
+import type { DebtAccountSummary } from "@backend/models/DebtLedger";
 import { routes } from "@backend/routes";
 
 /**
@@ -40,19 +42,23 @@ const SHEET_RADIUS = 28;
 export default function HomeScreen() {
   const [products, setProducts] = useState<Product[]>([]);
   const [inventory, setInventory] = useState<Inventory[]>([]);
+  const [debtAccounts, setDebtAccounts] = useState<DebtAccountSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [productRes, inventoryRes] = await Promise.all([
+      const [productRes, inventoryRes, debtRes] = await Promise.all([
         routes.products.list(),
         routes.inventory.list(),
+        routes.debtLedger.listAccounts(),
       ]);
       if (productRes.ok) setProducts(productRes.data);
       else setError(productRes.error);
       if (inventoryRes.ok) setInventory(inventoryRes.data);
+      if (debtRes.ok) setDebtAccounts(debtRes.data);
+      else setError(debtRes.error);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -73,6 +79,10 @@ export default function HomeScreen() {
   let lowStock = 0;
   let outOfStock = 0;
   let inventoryValue = 0;
+  const outstandingDebtCentavos = debtAccounts.reduce(
+    (total, account) => total + account.outstanding_centavos,
+    0,
+  );
 
   const restock: { product: Product; quantity: number; reorder: number }[] = [];
 
@@ -119,6 +129,15 @@ export default function HomeScreen() {
           <ScrollView
             contentContainerStyle={styles.scroll}
             showsVerticalScrollIndicator={false}>
+            <View style={styles.hero}>
+              <Image
+                source={require("@/assets/images/home_image.jpeg")}
+                style={styles.heroImage}
+                resizeMode="cover"
+                accessibilityLabel="Illustration of a neighborhood sari-sari store"
+              />
+            </View>
+
             {/* Summary cards */}
             <View style={styles.cardGrid}>
               <StatCard
@@ -144,6 +163,13 @@ export default function HomeScreen() {
                 value={`₱${inventoryValue.toFixed(0)}`}
                 tint={GREEN}
                 bg={GREEN_BG}
+                small
+              />
+              <StatCard
+                label="Customer debt"
+                value={`₱${(outstandingDebtCentavos / 100).toFixed(2)}`}
+                tint={AMBER}
+                bg={AMBER_BG}
                 small
               />
             </View>
@@ -283,6 +309,16 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   scroll: { padding: 20, paddingBottom: 24 },
+  hero: {
+    width: "100%",
+    maxWidth: 640,
+    aspectRatio: 1.5,
+    alignSelf: "center",
+    marginBottom: 22,
+    borderRadius: 22,
+    overflow: "hidden",
+  },
+  heroImage: { width: "100%", height: "100%" },
   center: {
     flex: 1,
     alignItems: "center",

@@ -1,11 +1,9 @@
 /**
  * Model for the `utang_participants` table.
- * Who owes what share of an utang.
+ * Legacy participant record for an utang.
  *
- * For INDIVIDUAL there is a single participant (the customer).
- * For SHARED there are two participants with split shares.
- * For COMMON there is one participant per group member, and exactly
- * one of them has `is_payer = 1` (the designated payer).
+ * A group participant is not automatically liable for the debt. The
+ * designated payer is responsible for the complete common balance.
  */
 
 export interface UtangParticipant {
