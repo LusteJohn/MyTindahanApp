@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet } from "react-native";
+import { ActivityIndicator, Image, StyleSheet } from "react-native";
 import { Redirect } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
@@ -44,6 +44,12 @@ export default function Index() {
   if (status === "loading") {
     return (
       <ThemedView style={styles.center}>
+        <Image
+          source={require("@/assets/images/app_icon.png")}
+          accessibilityLabel="MyTindahan logo"
+          resizeMode="contain"
+          style={styles.logo}
+        />
         <ActivityIndicator color={StoreColors.primary} />
         <ThemedText type="small" themeColor="textSecondary" style={styles.hint}>
           Preparing your store...
@@ -73,6 +79,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 12,
     padding: 24,
+  },
+  logo: {
+    width: 144,
+    height: 144,
+    marginBottom: 8,
+    borderRadius: 24,
   },
   hint: {
     marginTop: 4,

@@ -38,6 +38,7 @@ export interface DebtObligationItemBalance {
   obligation_date: string;
   product_id: number | null;
   product_name: string;
+  image_uri: string | null;
   quantity: number;
   unit_price_centavos: number;
   line_total_centavos: number;

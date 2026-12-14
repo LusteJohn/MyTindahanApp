@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -26,6 +27,7 @@ import {
 } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { StoreHeader } from "@/components/store-header";
+import { resolveProductImageSource } from "@/constants/product-images";
 import { routes } from "@backend/routes";
 import type { Customer } from "@backend/models/Customer";
 import type { CustomerGroup } from "@backend/models/CustomerGroup";
@@ -127,13 +129,14 @@ export function CustomerManagementScreen({
   return (
     <View style={styles.container}>
       <StoreHeader
-        title={mode === "utang" ? "Customer utang" : "Customers & credit"}
+        title={mode === "utang" ? "Utang" : "Customers & credit"}
         subtitle={
           mode === "utang"
-            ? "Track customer balances and payments."
+            ? "Customer balances and payments."
             : "Know your neighbors, keep credit clear."
         }
-        count={mode === "utang" ? debtAccounts.length : customers.length}
+        count={mode === "customers" ? customers.length : undefined}
+        compact={mode === "utang"}
         eyebrow={
           mode === "utang"
             ? "MyTindahan · CREDIT LEDGER"
@@ -1534,26 +1537,56 @@ function PaymentModal({
                       <Field label="Choose a product to pay first">
                         {currentLedger.items
                           .filter((item) => item.remaining_centavos > 0)
-                          .map((item) => (
-                            <Pressable
-                              key={item.id}
-                              onPress={() => setTargetItemId(item.id)}
-                              style={[
-                                styles.allocationOption,
-                                targetItemId === item.id &&
-                                  styles.allocationOptionActive,
-                              ]}>
-                              <ThemedText
-                                type="smallBold"
-                                style={styles.productName}>
-                                {item.product_name} · {item.quantity}
-                              </ThemedText>
-                              <ThemedText type="small" style={{ color: MUTED }}>
-                                {formatDate(item.obligation_date)} ·{" "}
-                                {formatPesos(item.remaining_centavos)} left
-                              </ThemedText>
-                            </Pressable>
-                          ))}
+                          .map((item) => {
+                            const imageSource = resolveProductImageSource(
+                              item.image_uri,
+                            );
+
+                            return (
+                              <Pressable
+                                key={item.id}
+                                onPress={() => setTargetItemId(item.id)}
+                                style={[
+                                  styles.allocationOption,
+                                  styles.productAllocationOption,
+                                  targetItemId === item.id &&
+                                    styles.allocationOptionActive,
+                                ]}>
+                                {imageSource ? (
+                                  <Image
+                                    source={imageSource}
+                                    accessibilityLabel={`${item.product_name} image`}
+                                    resizeMode="contain"
+                                    style={styles.productAllocationImage}
+                                  />
+                                ) : (
+                                  <View
+                                    style={
+                                      styles.productAllocationPlaceholder
+                                    }>
+                                  <ThemedText
+                                    type="smallBold"
+                                    style={styles.productAllocationPlaceholderText}>
+                                    {item.product_name.slice(0, 1)}
+                                  </ThemedText>
+                                  </View>
+                                )}
+                                <View style={styles.productAllocationCopy}>
+                                  <ThemedText
+                                    type="smallBold"
+                                    style={styles.productName}>
+                                    {item.product_name} · {item.quantity}
+                                  </ThemedText>
+                                  <ThemedText
+                                    type="small"
+                                    style={{ color: MUTED }}>
+                                    {formatDate(item.obligation_date)} ·{" "}
+                                    {formatPesos(item.remaining_centavos)} left
+                                  </ThemedText>
+                                </View>
+                              </Pressable>
+                            );
+                          })}
                       </Field>
                     ) : null}
 
@@ -1916,6 +1949,30 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     gap: 3,
   },
+  productAllocationOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  productAllocationImage: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+    backgroundColor: StoreColors.surface,
+  },
+  productAllocationPlaceholder: {
+    width: 52,
+    height: 52,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: GREEN_BG,
+  },
+  productAllocationPlaceholderText: {
+    color: BRAND_PURPLE,
+    fontSize: 18,
+  },
+  productAllocationCopy: { flex: 1, gap: 3 },
   allocationOptionActive: {
     borderColor: BRAND_PURPLE,
     backgroundColor: BRAND_LAVENDER,

@@ -126,13 +126,15 @@ export async function findLedger(customerId: number): Promise<DebtCustomerLedger
 
   const items = await db.getAllAsync<DebtObligationItemBalance>(
     `SELECT i.id, i.obligation_id, o.reference_number, o.debt_type,
-            o.obligation_date, i.product_id, i.product_name, i.quantity,
+            o.obligation_date, i.product_id, i.product_name,
+            MAX(p.image_uri) AS image_uri, i.quantity,
             i.unit_price_centavos, i.line_total_centavos,
             COALESCE(SUM(pa.amount_centavos), 0) AS paid_centavos,
             MAX(0, i.line_total_centavos - COALESCE(SUM(pa.amount_centavos), 0))
               AS remaining_centavos
        FROM ${TABLES.debtObligationItems} i
        INNER JOIN ${TABLES.debtObligations} o ON o.id = i.obligation_id
+       LEFT JOIN ${TABLES.products} p ON p.id = i.product_id
        LEFT JOIN ${TABLES.paymentAllocations} pa ON pa.obligation_item_id = i.id
       WHERE o.debt_account_id = ?
       GROUP BY i.id
