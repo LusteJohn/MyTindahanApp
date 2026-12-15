@@ -8,7 +8,7 @@ export function StoreHeader({
   title,
   subtitle,
   count,
-  compact = false,
+  compact = true,
   eyebrow = 'MyTindahan · YOUR LOCAL STORE',
 }: {
   title: string;
