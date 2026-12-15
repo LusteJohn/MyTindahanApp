@@ -17,6 +17,19 @@ export const PRODUCT_IMAGE_CATEGORIES = [
   "Noodles",
 ] as const;
 
+export const PRODUCT_CATEGORY_ICONS: Record<
+  (typeof PRODUCT_IMAGE_CATEGORIES)[number],
+  ImageSourcePropType
+> = {
+  All: require("../../assets/images/category-icons/product.webp"),
+  "Canned Goods": require("../../assets/images/category-icons/canned_goods.webp"),
+  Coffee: require("../../assets/images/category-icons/coffee.webp"),
+  "Cooking Basics": require("../../assets/images/category-icons/condiments.webp"),
+  Juice: require("../../assets/images/category-icons/drinks.webp"),
+  "Milk & Chocolate Drinks": require("../../assets/images/category-icons/drinks.webp"),
+  Noodles: require("../../assets/images/category-icons/noodles.webp"),
+};
+
 export const PRODUCT_CATALOG_IMAGES: ProductCatalogImage[] = [
   { id: "catalog:canned_goods/555_tuna_adobo.jpg", name: "555 Tuna Adobo", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/555_tuna_adobo.jpg") },
   { id: "catalog:canned_goods/555_tuna_afritada.jpg", name: "555 Tuna Afritada", category: "Canned Goods", source: require("../../assets/images/product_images/canned_goods/555_tuna_afritada.jpg") },
