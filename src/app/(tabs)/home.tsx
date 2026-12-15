@@ -7,7 +7,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 
 import { ThemedText } from "@/components/themed-text";
@@ -31,8 +31,7 @@ import { routes } from "@backend/routes";
 /**
  * Home dashboard.
  *
- * Card-based overview of the store: total products, low stock, and
- * out-of-stock counts, plus quick actions and a "needs restock" list.
+ * Card-based overview of inventory health, sample sales trends, and restocking.
  *
  * UI follows the fresh mint-and-cream grocery style used throughout the app.
  */
@@ -49,6 +48,27 @@ let AMBER_BG = StoreColors.amberSoft;
 let RED = StoreColors.red;
 let RED_BG = StoreColors.redSoft;
 const SHEET_RADIUS = 28;
+const SAMPLE_WEEKLY_SALES = [
+  { day: "Mon", sales: 420 },
+  { day: "Tue", sales: 560 },
+  { day: "Wed", sales: 390 },
+  { day: "Thu", sales: 680 },
+  { day: "Fri", sales: 740 },
+  { day: "Sat", sales: 920 },
+  { day: "Sun", sales: 630 },
+] as const;
+const SAMPLE_TOP_PRODUCTS = [
+  { name: "Instant noodles", units: 36 },
+  { name: "Coffee sachets", units: 28 },
+  { name: "Canned goods", units: 21 },
+  { name: "Juice drinks", units: 15 },
+] as const;
+const MAX_SAMPLE_SALES = Math.max(
+  ...SAMPLE_WEEKLY_SALES.map((entry) => entry.sales),
+);
+const MAX_SAMPLE_PRODUCT_UNITS = Math.max(
+  ...SAMPLE_TOP_PRODUCTS.map((entry) => entry.units),
+);
 
 subscribeToTheme(() => {
   BRAND_PURPLE = StoreColors.primary;
@@ -212,26 +232,117 @@ export default function HomeScreen() {
               />
             </View>
 
-            {/* Quick actions */}
+            {/* Placeholder charts until sales reporting is connected. */}
             <ThemedText type="smallBold" style={styles.sectionTitle}>
-              Quick actions
+              Store trends
             </ThemedText>
-            <View style={styles.actionRow}>
-              <ActionCard
-                icon="📦"
-                label="Products"
-                onPress={() => router.push("/products")}
-              />
-              <ActionCard
-                icon="🔄"
-                label="Movements"
-                onPress={() => router.push("/products")}
-              />
-              <ActionCard
-                icon="➕"
-                label="Add new"
-                onPress={() => router.push("/products")}
-              />
+            <View style={styles.chartCard}>
+              <View style={styles.chartHeader}>
+                <View style={styles.chartHeading}>
+                  <ThemedText type="smallBold" style={styles.chartTitle}>
+                    Weekly sales
+                  </ThemedText>
+                  <ThemedText type="small" style={styles.chartSubtitle}>
+                    Daily sample totals
+                  </ThemedText>
+                </View>
+                <View style={styles.sampleBadge}>
+                  <ThemedText type="smallBold" style={styles.sampleBadgeText}>
+                    SAMPLE
+                  </ThemedText>
+                </View>
+              </View>
+              <View
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel="Sample weekly sales bar chart in pesos">
+                <View style={styles.barChart}>
+                  {SAMPLE_WEEKLY_SALES.map(({ day, sales }, index) => {
+                    const colors = [BRAND_PURPLE, AMBER, GREEN, RED];
+                    return (
+                      <View key={day} style={styles.barColumn}>
+                        <ThemedText style={styles.barValue}>
+                          ₱{sales}
+                        </ThemedText>
+                        <View style={styles.barTrack}>
+                          <View
+                            style={[
+                              styles.barFill,
+                              {
+                                height: Math.max(
+                                  (sales / MAX_SAMPLE_SALES) * 106,
+                                  8,
+                                ),
+                                backgroundColor: colors[index % colors.length],
+                              },
+                            ]}
+                          />
+                        </View>
+                        <ThemedText style={styles.barLabel}>{day}</ThemedText>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+              <ThemedText type="small" style={styles.chartFootnote}>
+                Placeholder figures · not connected to sales yet
+              </ThemedText>
+            </View>
+
+            <View style={styles.chartCard}>
+              <View style={styles.chartHeader}>
+                <View style={styles.chartHeading}>
+                  <ThemedText type="smallBold" style={styles.chartTitle}>
+                    Popular products
+                  </ThemedText>
+                  <ThemedText type="small" style={styles.chartSubtitle}>
+                    Sample units sold this week
+                  </ThemedText>
+                </View>
+                <View style={styles.sampleBadge}>
+                  <ThemedText type="smallBold" style={styles.sampleBadgeText}>
+                    SAMPLE
+                  </ThemedText>
+                </View>
+              </View>
+              <View
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel="Sample horizontal bar chart of popular products">
+                {SAMPLE_TOP_PRODUCTS.map(({ name, units }, index) => {
+                  const colors = [BRAND_PURPLE, AMBER, GREEN, RED];
+                  const ratio = units / MAX_SAMPLE_PRODUCT_UNITS;
+                  return (
+                    <View key={name} style={styles.productChartRow}>
+                      <View style={styles.productChartLabels}>
+                        <ThemedText
+                          type="small"
+                          numberOfLines={1}
+                          style={styles.productChartName}>
+                          {name}
+                        </ThemedText>
+                        <ThemedText style={styles.productChartUnits}>
+                          {units} units
+                        </ThemedText>
+                      </View>
+                      <View style={styles.horizontalBarTrack}>
+                        <View
+                          style={[
+                            styles.horizontalBarFill,
+                            {
+                              width: `${Math.round(ratio * 100)}%` as `${number}%`,
+                              backgroundColor: colors[index % colors.length],
+                            },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+              <ThemedText type="small" style={styles.chartFootnote}>
+                Example data only · replace with real sales reports later
+              </ThemedText>
             </View>
 
             {/* Needs restock */}
@@ -315,27 +426,6 @@ function StatCard({
   );
 }
 
-function ActionCard({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: string;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.actionCard, pressed && styles.pressed]}>
-      <ThemedText style={styles.actionIcon}>{icon}</ThemedText>
-      <ThemedText type="small" style={styles.actionLabel}>
-        {label}
-      </ThemedText>
-    </Pressable>
-  );
-}
-
 const styles = createAdaptiveStyles({
   container: { flex: 1, backgroundColor: SURFACE },
   body: {
@@ -389,21 +479,71 @@ const styles = createAdaptiveStyles({
   // Sections
   sectionTitle: { color: INK, fontSize: 16, marginTop: 22, marginBottom: 12 },
 
-  // Quick actions
-  actionRow: { flexDirection: "row", gap: 12 },
-  actionCard: {
-    flex: 1,
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 18,
+  chartCard: {
+    gap: 14,
+    marginBottom: 14,
+    padding: 16,
     borderRadius: 18,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: StoreColors.surface,
     borderWidth: 1,
     borderColor: StoreColors.line,
   },
-  actionIcon: { fontSize: 24 },
-  actionLabel: { color: INK, fontWeight: "700" },
-  pressed: { opacity: 0.6 },
+  chartHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  chartHeading: { gap: 2 },
+  chartTitle: { color: INK },
+  chartSubtitle: { color: MUTED, fontSize: 11 },
+  sampleBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: AMBER_BG,
+  },
+  sampleBadgeText: { color: AMBER, fontSize: 9, letterSpacing: 0.5 },
+  barChart: {
+    height: 148,
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    gap: 7,
+  },
+  barColumn: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 5,
+  },
+  barValue: { color: MUTED, fontSize: 9, lineHeight: 12 },
+  barTrack: {
+    width: 22,
+    height: 106,
+    justifyContent: "flex-end",
+    overflow: "hidden",
+    borderRadius: 9,
+    backgroundColor: BRAND_LAVENDER,
+  },
+  barFill: { width: "100%", borderRadius: 9 },
+  barLabel: { color: MUTED, fontSize: 10, lineHeight: 14 },
+  chartFootnote: { color: MUTED, fontSize: 10 },
+  productChartRow: { gap: 7, marginBottom: 12 },
+  productChartLabels: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  productChartName: { flex: 1, color: INK, fontSize: 12 },
+  productChartUnits: { color: MUTED, fontSize: 10 },
+  horizontalBarTrack: {
+    height: 10,
+    overflow: "hidden",
+    borderRadius: 6,
+    backgroundColor: BRAND_LAVENDER,
+  },
+  horizontalBarFill: { height: "100%", borderRadius: 6 },
 
   // Restock list
   goodCard: {
