@@ -202,7 +202,12 @@ export default function ProductsScreen() {
               {products.length} products in your store
             </ThemedText>
           </View>
-          <ThemedText style={styles.promoArt}>🧺</ThemedText>
+          <Image
+            source={require("@/assets/images/product.png")}
+            accessibilityLabel="Store products"
+            resizeMode="contain"
+            style={styles.promoImage}
+          />
         </View>
 
         <View style={styles.pillRow}>
@@ -1434,7 +1439,12 @@ const styles = StyleSheet.create({
   promoKicker: { color: GREEN, fontSize: 9, letterSpacing: 1 },
   promoTitle: { color: INK, fontSize: 17, lineHeight: 21, fontWeight: "800" },
   promoSubtitle: { color: MUTED, fontSize: 11 },
-  promoArt: { fontSize: 58, marginRight: 5 },
+  promoImage: {
+    width: 88,
+    height: 88,
+    marginRight: 2,
+    borderRadius: 16,
+  },
   pillRow: {
     flexDirection: "row",
     gap: 9,
