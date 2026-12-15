@@ -910,7 +910,6 @@ const styles = createAdaptiveStyles({
   headerSpacer: { width: 48 },
   sheet: {
     flex: 1,
-    marginTop: -22,
     backgroundColor: StoreColors.background,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

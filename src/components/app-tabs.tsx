@@ -2,11 +2,7 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { StoreColors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 
-/**
- * Bottom navigation following the MySariStore prototype:
- * Home · Products · Customers · Utang · Manage · Explore
- * Cream bar, fresh-green active state, and soft neutral inactive tabs.
- */
+/** Warm, rounded navigation for the MyTindahan storefront. */
 
 export default function AppTabs() {
   useColorScheme();
@@ -15,11 +11,11 @@ export default function AppTabs() {
       backgroundColor={StoreColors.background}
       tintColor={StoreColors.primary}
       iconColor={{ default: StoreColors.muted, selected: StoreColors.primary }}
-      indicatorColor={StoreColors.greenSoft}
-      rippleColor={StoreColors.greenSoft}
+      indicatorColor={StoreColors.goldSoft}
+      rippleColor={StoreColors.pale}
       labelStyle={{
         default: { color: StoreColors.muted, fontSize: 11, fontWeight: "600" },
-        selected: { color: StoreColors.primary, fontSize: 11, fontWeight: "700" },
+        selected: { color: StoreColors.ink, fontSize: 11, fontWeight: "700" },
       }}
     >
       <NativeTabs.Trigger name="home">

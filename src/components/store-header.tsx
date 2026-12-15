@@ -75,6 +75,8 @@ const styles = createAdaptiveStyles({
     paddingTop: 10,
     paddingBottom: 34,
     backgroundColor: StoreColors.header,
+    borderBottomWidth: 1,
+    borderBottomColor: StoreColors.line,
   },
   compactHeader: {
     minHeight: 76,
@@ -104,7 +106,7 @@ const styles = createAdaptiveStyles({
     backgroundColor: StoreColors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#315548',
+    shadowColor: StoreColors.shadow,
     shadowOpacity: 0.08,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
