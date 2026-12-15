@@ -26,11 +26,13 @@ export function StoreHeader({
           resizeMode="contain"
           style={[styles.logo, compact && styles.compactLogo]}
         />
-        <View style={styles.copy}>
+        <View style={[styles.copy, compact && styles.compactCopy]}>
           <ThemedText type="smallBold" style={styles.eyebrow}>
             {eyebrow}
           </ThemedText>
-          <ThemedText type="subtitle" style={styles.title}>
+          <ThemedText
+            type="subtitle"
+            style={[styles.title, compact && styles.compactTitle]}>
             {title}
           </ThemedText>
           <ThemedText type="small" style={styles.subtitle}>
@@ -69,9 +71,9 @@ const styles = StyleSheet.create({
     backgroundColor: StoreColors.header,
   },
   compactHeader: {
-    minHeight: 96,
-    paddingTop: 4,
-    paddingBottom: 20,
+    minHeight: 76,
+    paddingTop: 2,
+    paddingBottom: 8,
   },
   logo: {
     width: 52,
@@ -79,14 +81,16 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   compactLogo: {
-    width: 44,
-    height: 44,
+    width: 38,
+    height: 38,
     borderRadius: 12,
   },
   copy: { flex: 1, gap: 4 },
   eyebrow: { color: StoreColors.primary, fontSize: 10, letterSpacing: 1.1 },
   title: { color: StoreColors.ink, fontSize: 23, lineHeight: 28, fontWeight: '800' },
   subtitle: { color: StoreColors.muted, fontSize: 12 },
+  compactCopy: { gap: 2 },
+  compactTitle: { fontSize: 20, lineHeight: 24 },
   badge: {
     width: 58,
     height: 58,

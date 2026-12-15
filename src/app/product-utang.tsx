@@ -62,6 +62,7 @@ export default function ProductUtangScreen() {
         <StoreHeader
           title="New customer utang"
           subtitle="Choose a customer and the products they need."
+          compact
           eyebrow="MyTindahan · CUSTOMER CREDIT"
         />
         <View style={styles.skeleton}>
@@ -77,6 +78,7 @@ export default function ProductUtangScreen() {
         <StoreHeader
           title="New customer utang"
           subtitle="Choose a customer and the products they need."
+          compact
           eyebrow="MyTindahan · CUSTOMER CREDIT"
         />
         <View style={styles.errorContent}>
