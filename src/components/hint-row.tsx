@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View } from 'react-native';
 
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
-import { Spacing } from '@/constants/theme';
+import { createAdaptiveStyles, Spacing } from '@/constants/theme';
 
 type HintRowProps = {
   title?: string;
@@ -22,7 +22,7 @@ export function HintRow({ title = 'Try editing', hint = 'app/index.tsx' }: HintR
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   stepRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

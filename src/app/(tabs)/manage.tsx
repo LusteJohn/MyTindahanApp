@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -20,7 +21,9 @@ import {
 import { ThemedView } from "@/components/themed-view";
 import {
   BottomTabInset,
+  createAdaptiveStyles,
   MaxContentWidth,
+  subscribeToTheme,
   StoreColors,
 } from "@/constants/theme";
 import { StoreHeader } from "@/components/store-header";
@@ -83,15 +86,26 @@ const FIELD_CONFIG: Record<FormSection, FieldConfig[]> = {
   ],
 };
 
-const BRAND_PURPLE = StoreColors.primary;
-const BRAND_DARK = StoreColors.header;
-const BRAND_LAVENDER = StoreColors.pale;
-const SURFACE = StoreColors.background;
-const INK = StoreColors.ink;
-const MUTED = StoreColors.muted;
-const LINE = StoreColors.line;
-const RED = StoreColors.red;
+let BRAND_PURPLE = StoreColors.primary;
+let BRAND_DARK = StoreColors.header;
+let BRAND_LAVENDER = StoreColors.pale;
+let SURFACE = StoreColors.background;
+let INK = StoreColors.ink;
+let MUTED = StoreColors.muted;
+let LINE = StoreColors.line;
+let RED = StoreColors.red;
 const SHEET_RADIUS = 28;
+
+subscribeToTheme(() => {
+  BRAND_PURPLE = StoreColors.primary;
+  BRAND_DARK = StoreColors.header;
+  BRAND_LAVENDER = StoreColors.pale;
+  SURFACE = StoreColors.background;
+  INK = StoreColors.ink;
+  MUTED = StoreColors.muted;
+  LINE = StoreColors.line;
+  RED = StoreColors.red;
+});
 
 const emptyValues: Record<FormSection, Values> = {
   categories: { category_name: "", description: "", status: "active" },
@@ -113,6 +127,7 @@ const emptyValues: Record<FormSection, Values> = {
 };
 
 export default function ManageScreen() {
+  useColorScheme();
   const [section, setSection] = useState<Section>("categories");
   const [categories, setCategories] = useState<Category[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -1057,7 +1072,7 @@ function FooterButton({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   container: { flex: 1, backgroundColor: SURFACE },
   headerSafe: { backgroundColor: BRAND_DARK },
   header: {

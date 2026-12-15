@@ -1,5 +1,6 @@
 import { NativeTabs } from "expo-router/native-tabs";
 import { StoreColors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 
 /**
  * Bottom navigation following the MySariStore prototype:
@@ -7,21 +8,18 @@ import { StoreColors } from "@/constants/theme";
  * Cream bar, fresh-green active state, and soft neutral inactive tabs.
  */
 
-const BRAND_PURPLE = StoreColors.primary;
-const BRAND_LAVENDER = StoreColors.greenSoft;
-const MUTED = StoreColors.muted;
-
 export default function AppTabs() {
+  useColorScheme();
   return (
     <NativeTabs
       backgroundColor={StoreColors.background}
-      tintColor={BRAND_PURPLE}
-      iconColor={{ default: MUTED, selected: BRAND_PURPLE }}
-      indicatorColor={BRAND_LAVENDER}
-      rippleColor={BRAND_LAVENDER}
+      tintColor={StoreColors.primary}
+      iconColor={{ default: StoreColors.muted, selected: StoreColors.primary }}
+      indicatorColor={StoreColors.greenSoft}
+      rippleColor={StoreColors.greenSoft}
       labelStyle={{
-        default: { color: MUTED, fontSize: 11, fontWeight: "600" },
-        selected: { color: BRAND_PURPLE, fontSize: 11, fontWeight: "700" },
+        default: { color: StoreColors.muted, fontSize: 11, fontWeight: "600" },
+        selected: { color: StoreColors.primary, fontSize: 11, fontWeight: "700" },
       }}
     >
       <NativeTabs.Trigger name="home">

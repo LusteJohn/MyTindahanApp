@@ -1,9 +1,16 @@
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { StoreHeader } from '@/components/store-header';
-import { MaxContentWidth, StoreColors } from '@/constants/theme';
+import {
+  createAdaptiveStyles,
+  MaxContentWidth,
+  StoreColors,
+} from '@/constants/theme';
+import { useAppAppearance } from '@/hooks/use-app-appearance';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useTheme } from '@/hooks/use-theme';
 
 const SHORTCUTS = [
   {
@@ -33,6 +40,10 @@ const SHORTCUTS = [
 ] as const;
 
 export default function ExploreScreen() {
+  const { colorScheme, setColorScheme, error: appearanceError } = useAppAppearance();
+  const theme = useTheme();
+  useColorScheme();
+
   return (
     <View style={styles.container}>
       <StoreHeader
@@ -99,13 +110,59 @@ export default function ExploreScreen() {
             </ThemedText>
           </View>
         </View>
+        <View style={styles.appearanceCard}>
+          <View style={styles.appearanceCopy}>
+            <ThemedText type="smallBold" style={styles.appearanceTitle}>
+              App appearance
+            </ThemedText>
+            <ThemedText type="small" style={styles.appearanceDescription}>
+              Choose the colors that feel comfortable in your store.
+            </ThemedText>
+          </View>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="App appearance">
+            <View style={styles.appearanceOptions}>
+              {(['light', 'dark'] as const).map((scheme) => {
+                const selected = colorScheme === scheme;
+                return (
+                  <Pressable
+                    key={scheme}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    onPress={() => void setColorScheme(scheme)}
+                    style={[
+                      styles.appearanceOption,
+                      selected && {
+                        backgroundColor: theme.backgroundSelected,
+                        borderColor: StoreColors.primary,
+                      },
+                    ]}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{
+                        color: selected ? StoreColors.primary : theme.text,
+                      }}>
+                      {scheme === 'light' ? '☀  Light' : '☾  Dark'}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          {appearanceError ? (
+            <ThemedText type="small" style={styles.appearanceError}>
+              Appearance setting error: {appearanceError}
+            </ThemedText>
+          ) : null}
+        </View>
         <View style={styles.bottomSpace} />
       </ScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   container: { flex: 1, backgroundColor: StoreColors.background },
   content: {
     width: '100%',
@@ -177,5 +234,28 @@ const styles = StyleSheet.create({
   tipCopy: { flex: 1, gap: 4 },
   tipTitle: { color: StoreColors.ink },
   tipText: { color: StoreColors.muted, fontSize: 12 },
+  appearanceCard: {
+    gap: 14,
+    marginTop: 16,
+    padding: 16,
+    borderRadius: 18,
+    backgroundColor: StoreColors.surface,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+  },
+  appearanceCopy: { gap: 4 },
+  appearanceTitle: { color: StoreColors.ink },
+  appearanceDescription: { color: StoreColors.muted, fontSize: 12 },
+  appearanceOptions: { flexDirection: 'row', gap: 10 },
+  appearanceOption: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 11,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.background,
+  },
+  appearanceError: { color: StoreColors.red },
   bottomSpace: { height: 90 },
 });

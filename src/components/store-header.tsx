@@ -1,8 +1,13 @@
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
-import { MaxContentWidth, StoreColors } from '@/constants/theme';
+import {
+  createAdaptiveStyles,
+  MaxContentWidth,
+  StoreColors,
+} from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export function StoreHeader({
   title,
@@ -17,6 +22,7 @@ export function StoreHeader({
   compact?: boolean;
   eyebrow?: string;
 }) {
+  useColorScheme();
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={[styles.header, compact && styles.compactHeader]}>
@@ -54,7 +60,7 @@ export function StoreHeader({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   safe: { backgroundColor: StoreColors.header },
   header: {
     width: '100%',

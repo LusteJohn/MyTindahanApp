@@ -13,7 +13,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
-import { MaxContentWidth, StoreColors } from "@/constants/theme";
+import {
+  createAdaptiveStyles,
+  MaxContentWidth,
+  StoreColors,
+} from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { resolveProductImageSource } from "@/constants/product-images";
 import { routes } from "@backend/routes";
 import type { Customer } from "@backend/models/Customer";
@@ -59,6 +64,7 @@ export function ProductUtangForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useColorScheme();
   const [step, setStep] = useState<UtangStep>(1);
   const [debtType, setDebtType] = useState<DebtType>("INDIVIDUAL");
   const [customerId, setCustomerId] = useState<number | null>(null);
@@ -870,7 +876,7 @@ function formatPesos(centavos: number) {
   })}`;
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   container: { flex: 1, backgroundColor: StoreColors.background },
   headerSafe: { backgroundColor: StoreColors.header },
   header: {

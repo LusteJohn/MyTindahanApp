@@ -5,26 +5,32 @@
 
 import '@/global.css';
 
-import { Platform } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
+
+export type ColorScheme = 'light' | 'dark';
+
+const lightColors = {
+  text: '#183A32',
+  background: '#FFF9F0',
+  backgroundElement: '#FFFFFF',
+  backgroundSelected: '#DDF2E8',
+  textSecondary: '#71827A',
+};
+
+const darkColors = {
+  text: '#E7F1EB',
+  background: '#101A16',
+  backgroundElement: '#1E2B25',
+  backgroundSelected: '#274237',
+  textSecondary: '#A6B6AD',
+};
 
 export const Colors = {
-  light: {
-    text: '#183A32',
-    background: '#FFF9F0',
-    backgroundElement: '#FFFFFF',
-    backgroundSelected: '#DDF2E8',
-    textSecondary: '#71827A',
-  },
-  dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
-  },
+  light: lightColors,
+  dark: darkColors,
 } as const;
 
-export const StoreColors = {
+const lightStoreColors = {
   primary: '#168F70',
   header: '#E5F5EF',
   pale: '#EAF6F0',
@@ -38,7 +44,111 @@ export const StoreColors = {
   amberSoft: '#FFF2D6',
   red: '#C94C43',
   redSoft: '#FCEBE7',
-} as const;
+};
+
+const darkStoreColors = {
+  primary: '#55C79F',
+  header: '#1A2C24',
+  pale: '#22382E',
+  background: '#101A16',
+  surface: '#1E2B25',
+  ink: '#E7F1EB',
+  muted: '#A6B6AD',
+  line: '#34473D',
+  greenSoft: '#254438',
+  amber: '#F0BA55',
+  amberSoft: '#44351C',
+  red: '#F0786C',
+  redSoft: '#482825',
+};
+
+let activeTheme: ColorScheme = 'light';
+const activeThemeListeners = new Set<() => void>();
+
+export function getActiveTheme(): ColorScheme {
+  return activeTheme;
+}
+
+export function setActiveTheme(scheme: ColorScheme) {
+  if (activeTheme === scheme) return;
+  activeTheme = scheme;
+  activeThemeListeners.forEach((listener) => listener());
+}
+
+export function subscribeToTheme(listener: () => void) {
+  activeThemeListeners.add(listener);
+  return () => activeThemeListeners.delete(listener);
+}
+
+export const StoreColors = new Proxy(lightStoreColors, {
+  get(_target, property: keyof typeof lightStoreColors) {
+    return (activeTheme === 'dark' ? darkStoreColors : lightStoreColors)[
+      property
+    ];
+  },
+});
+
+const DARK_COLOR_REPLACEMENTS: Record<string, string> = {
+  '#FFF9F0': darkStoreColors.background,
+  '#FFFFFF': darkStoreColors.surface,
+  '#183A32': darkStoreColors.ink,
+  '#71827A': darkStoreColors.muted,
+  '#E5F5EF': darkStoreColors.header,
+  '#EAF6F0': darkStoreColors.pale,
+  '#E9EDE5': darkStoreColors.line,
+  '#E3F4EC': darkStoreColors.greenSoft,
+  '#DDF2E8': darkColors.backgroundSelected,
+  '#F0EEE6': '#293630',
+  '#D7E8DE': darkStoreColors.line,
+  '#C9DFD3': darkStoreColors.line,
+  '#EDF5EA': '#263A2D',
+  '#FFF6DB': darkStoreColors.amberSoft,
+  '#FFF2D6': darkStoreColors.amberSoft,
+  '#FCEBE7': darkStoreColors.redSoft,
+  '#F3C7C1': '#70413C',
+  '#AE740F': darkStoreColors.amber,
+  '#C94C43': darkStoreColors.red,
+  '#168F70': darkStoreColors.primary,
+  '#315548': '#0A100D',
+  '#284A3F': '#0A100D',
+  '#A79FBA': '#89968E',
+  '#8A6D00': darkStoreColors.amber,
+  '#E6EFEA': '#2B3D34',
+};
+
+function adaptStyleForDark<T>(value: T, property?: string): T {
+  if (typeof value === 'string') {
+    if (property === 'color' && value.toUpperCase() === '#FFFFFF') {
+      return value;
+    }
+    return (DARK_COLOR_REPLACEMENTS[value.toUpperCase()] ?? value) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => adaptStyleForDark(item, property)) as T;
+  }
+  if (value && typeof value === 'object') {
+    const adapted: Record<string, unknown> = {};
+    for (const [key, nestedValue] of Object.entries(value)) {
+      adapted[key] = adaptStyleForDark(nestedValue, key);
+    }
+    return adapted as T;
+  }
+  return value;
+}
+
+export function createAdaptiveStyles<
+  const T extends Parameters<typeof StyleSheet.create>[0],
+>(styles: T): T {
+  const registered = StyleSheet.create(styles);
+  let cachedStyles: T | null = null;
+  return new Proxy(registered, {
+    get(target, property) {
+      if (activeTheme === 'light') return Reflect.get(target, property);
+      cachedStyles ??= adaptStyleForDark(target);
+      return Reflect.get(cachedStyles, property);
+    },
+  }) as T;
+}
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 

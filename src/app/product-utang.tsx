@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 
 import { ProductUtangForm } from "@/components/product-utang-form";
@@ -7,7 +7,8 @@ import { StoreHeader } from "@/components/store-header";
 import { StoreSkeleton } from "@/components/store-skeleton";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
-import { StoreColors } from "@/constants/theme";
+import { createAdaptiveStyles, StoreColors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import type { Customer } from "@backend/models/Customer";
 import type { CustomerGroup } from "@backend/models/CustomerGroup";
 import type { Inventory } from "@backend/models/Inventory";
@@ -15,6 +16,7 @@ import type { Product } from "@backend/models/Product";
 import { routes } from "@backend/routes";
 
 export default function ProductUtangScreen() {
+  useColorScheme();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [groups, setGroups] = useState<CustomerGroup[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -112,7 +114,7 @@ export default function ProductUtangScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   stateScreen: { flex: 1 },
   skeleton: { flex: 1, paddingHorizontal: 16 },
   errorContent: {
