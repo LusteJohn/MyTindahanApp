@@ -33,6 +33,7 @@ import {
 } from "@/components/store-skeleton";
 import {
   PRODUCT_CATALOG_IMAGES,
+  PRODUCT_CATEGORY_ICONS,
   PRODUCT_IMAGE_CATEGORIES,
   resolveProductImageSource,
 } from "@/constants/product-images";
@@ -959,13 +960,20 @@ function ProductFormModal({
                           key={category}
                           onPress={() => setCatalogCategory(category)}
                           accessibilityRole="button"
+                          accessibilityLabel={`Filter by ${category}`}
                           accessibilityState={{ selected: catalogCategory === category }}
                           style={[
                             styles.catalogCategory,
                             catalogCategory === category && styles.catalogCategorySelected,
                           ]}>
+                          <Image
+                            source={PRODUCT_CATEGORY_ICONS[category]}
+                            style={styles.catalogCategoryIcon}
+                            resizeMode="cover"
+                          />
                           <ThemedText
                             type="smallBold"
+                            numberOfLines={1}
                             style={{
                               color: catalogCategory === category ? "#FFFFFF" : BRAND_PURPLE,
                             }}>
@@ -1695,11 +1703,15 @@ const styles = createAdaptiveStyles({
   catalogPicker: { gap: 10, marginTop: 12 },
   catalogCategories: { gap: 8, paddingVertical: 2 },
   catalogCategory: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderRadius: 16,
-    backgroundColor: "#F0EEE6",
+    backgroundColor: StoreColors.pale,
   },
+  catalogCategoryIcon: { width: 30, height: 30, borderRadius: 8 },
   catalogCategorySelected: { backgroundColor: BRAND_PURPLE },
   catalogGrid: {
     width: "100%",
