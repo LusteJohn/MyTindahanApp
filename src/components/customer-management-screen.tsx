@@ -87,6 +87,7 @@ export function CustomerManagementScreen({
   const [editingGroup, setEditingGroup] = useState<CustomerGroup | null>(null);
   const [utangForm, setUtangForm] = useState(false);
   const [payCustomer, setPayCustomer] = useState<Customer | null>(null);
+  const [detailsCustomer, setDetailsCustomer] = useState<Customer | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -203,6 +204,12 @@ export function CustomerManagementScreen({
                   );
                   if (customer) setPayCustomer(customer);
                 }}
+                onDetails={(customerId) => {
+                  const customer = customers.find(
+                    (item) => item.id === customerId,
+                  );
+                  if (customer) setDetailsCustomer(customer);
+                }}
               />
             ) : tab === "customers" ? (
               <FlatList
@@ -315,6 +322,13 @@ export function CustomerManagementScreen({
           setPayCustomer(null);
           load();
         }}
+      />
+
+      <DebtDetailsModal
+        key={detailsCustomer?.id ?? "no-customer"}
+        visible={detailsCustomer != null}
+        customer={detailsCustomer}
+        onClose={() => setDetailsCustomer(null)}
       />
     </View>
   );
@@ -669,6 +683,7 @@ function UtangTab({
   onAdd,
   onAddOpeningBalance,
   onPay,
+  onDetails,
 }: {
   debtAccounts: DebtAccountSummary[];
   customers: Customer[];
@@ -677,6 +692,7 @@ function UtangTab({
   onAdd: () => void;
   onAddOpeningBalance: () => void;
   onPay: (customerId: number) => void;
+  onDetails: (customerId: number) => void;
 }) {
   if (debtAccounts.length === 0) {
     return (
@@ -758,6 +774,18 @@ function UtangTab({
                   {hasBalance ? "OWES" : "PAID"}
                 </ThemedText>
               </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => onDetails(item.customer_id)}
+                hitSlop={6}
+                style={({ pressed }) => [
+                  styles.detailsButton,
+                  pressed && styles.pressed,
+                ]}>
+                <ThemedText type="smallBold" style={styles.detailsButtonText}>
+                  Details
+                </ThemedText>
+              </Pressable>
               <Pressable
                 onPress={() => onPay(item.customer_id)}
                 hitSlop={6}
@@ -1697,6 +1725,258 @@ function PaymentModal({
   );
 }
 
+function DebtDetailsModal({
+  visible,
+  customer,
+  onClose,
+}: {
+  visible: boolean;
+  customer: Customer | null;
+  onClose: () => void;
+}) {
+  const [ledger, setLedger] = useState<DebtCustomerLedger | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const customerId = customer?.id;
+
+  useEffect(() => {
+    if (!visible || customerId == null) return;
+    let active = true;
+
+    routes.debtLedger
+      .getCustomerLedger(customerId)
+      .then((result) => {
+        if (!active) return;
+        if (result.ok) setLedger(result.data);
+        else setError(result.error);
+      })
+      .catch((caught: unknown) => {
+        if (active) {
+          setError(caught instanceof Error ? caught.message : String(caught));
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [customerId, reloadToken, visible]);
+
+  const currentLedger =
+    ledger?.customer_id === customerId ? ledger : null;
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <ThemedView style={styles.container}>
+        <ModalHeader
+          title={`Utang details: ${customer?.first_name ?? "Customer"}`}
+        />
+        <SafeAreaView style={[styles.flex, styles.sheet]} edges={["bottom"]}>
+          <ScrollView contentContainerStyle={styles.formContent}>
+            {currentLedger ? (
+              <>
+                <View style={styles.balanceCard}>
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    Total outstanding
+                  </ThemedText>
+                  <ThemedText style={styles.balanceValue}>
+                    {formatPesos(currentLedger.outstanding_centavos)}
+                  </ThemedText>
+                  {customer ? (
+                    <ThemedText type="small" style={{ color: MUTED }}>
+                      {customer.first_name} {customer.last_name}
+                      {customer.contact_number
+                        ? ` · ${customer.contact_number}`
+                        : ""}
+                    </ThemedText>
+                  ) : null}
+                </View>
+
+                <ThemedText type="smallBold" style={styles.sectionTitle}>
+                  Utang records
+                </ThemedText>
+                {currentLedger.obligations.length === 0 ? (
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    No utang records found for this customer.
+                  </ThemedText>
+                ) : (
+                  currentLedger.obligations.map((obligation) => {
+                    const items = currentLedger.items.filter(
+                      (item) => item.obligation_id === obligation.id,
+                    );
+
+                    return (
+                      <View
+                        key={obligation.id}
+                        style={styles.debtDetailCard}>
+                        <View style={styles.debtDetailHeader}>
+                          <View style={styles.rowMiddle}>
+                            <ThemedText
+                              type="smallBold"
+                              style={styles.productName}>
+                              {obligation.reference_number}
+                            </ThemedText>
+                            <ThemedText
+                              type="small"
+                              style={{ color: MUTED }}>
+                              {formatDate(obligation.obligation_date)} ·{" "}
+                              {obligation.debt_type}
+                            </ThemedText>
+                          </View>
+                          <ThemedText
+                            type="smallBold"
+                            style={styles.debtDetailTotal}>
+                            {formatPesos(obligation.total_centavos)}
+                          </ThemedText>
+                        </View>
+                        {obligation.description ? (
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            {obligation.description}
+                          </ThemedText>
+                        ) : null}
+                        {obligation.participants.length > 0 ? (
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            Participants: {obligation.participants.join(", ")}
+                          </ThemedText>
+                        ) : null}
+
+                        {items.map((item) => {
+                          const imageSource = resolveProductImageSource(
+                            item.image_uri,
+                          );
+
+                          return (
+                            <View
+                              key={item.id}
+                              style={styles.debtDetailItem}>
+                              {imageSource ? (
+                                <Image
+                                  source={imageSource}
+                                  accessibilityLabel={`${item.product_name} image`}
+                                  resizeMode="contain"
+                                  style={styles.debtDetailImage}
+                                />
+                              ) : (
+                                <View style={styles.debtDetailImageFallback}>
+                                  <ThemedText
+                                    type="smallBold"
+                                    style={styles.productAllocationPlaceholderText}>
+                                    {item.product_name.slice(0, 1)}
+                                  </ThemedText>
+                                </View>
+                              )}
+                              <View style={styles.debtDetailItemCopy}>
+                                <ThemedText
+                                  type="smallBold"
+                                  style={styles.productName}>
+                                  {item.product_name}
+                                </ThemedText>
+                                <ThemedText
+                                  type="small"
+                                  style={{ color: MUTED }}>
+                                  {item.quantity} ×{" "}
+                                  {formatPesos(item.unit_price_centavos)}
+                                </ThemedText>
+                                <ThemedText
+                                  type="small"
+                                  style={{ color: MUTED }}>
+                                  Paid {formatPesos(item.paid_centavos)} · Left{" "}
+                                  {formatPesos(item.remaining_centavos)}
+                                </ThemedText>
+                              </View>
+                              <ThemedText
+                                type="smallBold"
+                                style={styles.debtDetailTotal}>
+                                {formatPesos(item.line_total_centavos)}
+                              </ThemedText>
+                            </View>
+                          );
+                        })}
+
+                        <View style={styles.debtDetailBalance}>
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            Record balance
+                          </ThemedText>
+                          <ThemedText
+                            type="smallBold"
+                            style={styles.debtDetailTotal}>
+                            {formatPesos(obligation.remaining_centavos)}
+                          </ThemedText>
+                        </View>
+                      </View>
+                    );
+                  })
+                )}
+
+                <ThemedText type="smallBold" style={styles.sectionTitle}>
+                  Payments
+                </ThemedText>
+                {currentLedger.payments.length === 0 ? (
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    No payments recorded yet.
+                  </ThemedText>
+                ) : (
+                  currentLedger.payments.map((payment) => (
+                    <View key={payment.id} style={styles.paymentHistoryRow}>
+                      <View style={styles.rowMiddle}>
+                        <ThemedText type="smallBold" style={styles.productName}>
+                          {formatDate(payment.payment_date)}
+                        </ThemedText>
+                        <ThemedText type="small" style={{ color: MUTED }}>
+                          {payment.allocation_summary ??
+                            payment.remarks ??
+                            "Payment received"}
+                        </ThemedText>
+                      </View>
+                      <ThemedText type="smallBold" style={{ color: GREEN }}>
+                        {formatPesos(payment.amount_centavos)}
+                      </ThemedText>
+                    </View>
+                  ))
+                )}
+              </>
+            ) : error ? (
+              <View style={styles.center}>
+                <ThemedText type="small" style={styles.errorText}>
+                  {error}
+                </ThemedText>
+                <Pressable
+                  onPress={() => {
+                    setError(null);
+                    setReloadToken((token) => token + 1);
+                  }}
+                  style={styles.retryButton}>
+                  <ThemedText type="linkPrimary">Retry</ThemedText>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.center}>
+                <ActivityIndicator color={BRAND_PURPLE} />
+                <ThemedText type="small" style={{ color: MUTED }}>
+                  Loading utang details…
+                </ThemedText>
+              </View>
+            )}
+          </ScrollView>
+
+          <View style={styles.modalFooter}>
+            <Pressable
+              onPress={onClose}
+              style={({ pressed }) => [
+                styles.footerButton,
+                { backgroundColor: BRAND_PURPLE },
+                pressed && styles.pressed,
+              ]}>
+              <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
+                Close details
+              </ThemedText>
+            </Pressable>
+          </View>
+        </SafeAreaView>
+      </ThemedView>
+    </Modal>
+  );
+}
+
 function formatPesos(centavos: number): string {
   return `₱${(centavos / 100).toLocaleString("en-PH", {
     minimumFractionDigits: 2,
@@ -1859,6 +2139,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: BRAND_LAVENDER,
   },
+  detailsButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: GREEN_BG,
+  },
+  detailsButtonText: { color: BRAND_PURPLE },
 
   fab: {
     position: "absolute",
@@ -1948,6 +2235,51 @@ const styles = StyleSheet.create({
     borderColor: StoreColors.line,
     backgroundColor: "#FFFFFF",
     gap: 3,
+  },
+  debtDetailCard: {
+    padding: 14,
+    gap: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: "#FFFFFF",
+  },
+  debtDetailHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  debtDetailTotal: { color: BRAND_PURPLE },
+  debtDetailItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: StoreColors.line,
+  },
+  debtDetailImage: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: StoreColors.surface,
+  },
+  debtDetailImageFallback: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: GREEN_BG,
+  },
+  debtDetailItemCopy: { flex: 1, gap: 2 },
+  debtDetailBalance: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: StoreColors.line,
   },
   productAllocationOption: {
     flexDirection: "row",
