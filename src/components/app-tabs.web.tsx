@@ -6,14 +6,21 @@ import {
   TabTriggerSlotProps,
   TabListProps,
 } from 'expo-router/ui';
-import { Pressable, View, StyleSheet } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { MaxContentWidth, Spacing, StoreColors } from '@/constants/theme';
+import {
+  createAdaptiveStyles,
+  MaxContentWidth,
+  Spacing,
+  StoreColors,
+} from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
 export default function AppTabs() {
+  useColorScheme();
   return (
     <Tabs>
       <TabSlot style={{ height: '100%' }} />
@@ -44,6 +51,7 @@ export default function AppTabs() {
 }
 
 export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
+  useColorScheme();
   const { ref, ...pressableProps } = props;
   void ref;
 
@@ -76,7 +84,7 @@ export function CustomTabList(props: TabListProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   tabListContainer: {
     position: 'absolute',
     width: '100%',

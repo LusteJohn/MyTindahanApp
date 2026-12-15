@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Image, StyleSheet } from "react-native";
+import { ActivityIndicator, Image } from "react-native";
 import { Redirect } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
-import { StoreColors } from "@/constants/theme";
+import { createAdaptiveStyles, StoreColors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { initializeBackend } from "@backend/seed";
 
 /**
@@ -14,6 +15,7 @@ import { initializeBackend } from "@backend/seed";
  * exist yet, then redirects to the home dashboard.
  */
 export default function Index() {
+  useColorScheme();
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -72,7 +74,7 @@ export default function Index() {
   return <Redirect href="/home" />;
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   center: {
     flex: 1,
     alignItems: "center",

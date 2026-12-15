@@ -22,10 +22,13 @@ import {
 } from "@/components/store-skeleton";
 import {
   BottomTabInset,
+  createAdaptiveStyles,
   MaxContentWidth,
+  subscribeToTheme,
   StoreColors,
 } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { StoreHeader } from "@/components/store-header";
 import { resolveProductImageSource } from "@/constants/product-images";
 import { routes } from "@backend/routes";
@@ -50,25 +53,41 @@ import type {
 type Tab = "customers" | "groups" | "utang";
 type CustomerManagementMode = "customers" | "utang";
 
-const BRAND_PURPLE = StoreColors.primary;
-const BRAND_DARK = StoreColors.header;
-const BRAND_LAVENDER = StoreColors.pale;
-const SURFACE = StoreColors.background;
-const INK = StoreColors.ink;
-const MUTED = StoreColors.muted;
-const GREEN = StoreColors.primary;
-const GREEN_BG = StoreColors.greenSoft;
-const AMBER = StoreColors.amber;
-const AMBER_BG = StoreColors.amberSoft;
-const RED = StoreColors.red;
-const RED_BG = StoreColors.redSoft;
+let BRAND_PURPLE = StoreColors.primary;
+let BRAND_DARK = StoreColors.header;
+let BRAND_LAVENDER = StoreColors.pale;
+let SURFACE = StoreColors.background;
+let INK = StoreColors.ink;
+let MUTED = StoreColors.muted;
+let GREEN = StoreColors.primary;
+let GREEN_BG = StoreColors.greenSoft;
+let AMBER = StoreColors.amber;
+let AMBER_BG = StoreColors.amberSoft;
+let RED = StoreColors.red;
+let RED_BG = StoreColors.redSoft;
 const SHEET_RADIUS = 28;
+
+subscribeToTheme(() => {
+  BRAND_PURPLE = StoreColors.primary;
+  BRAND_DARK = StoreColors.header;
+  BRAND_LAVENDER = StoreColors.pale;
+  SURFACE = StoreColors.background;
+  INK = StoreColors.ink;
+  MUTED = StoreColors.muted;
+  GREEN = StoreColors.primary;
+  GREEN_BG = StoreColors.greenSoft;
+  AMBER = StoreColors.amber;
+  AMBER_BG = StoreColors.amberSoft;
+  RED = StoreColors.red;
+  RED_BG = StoreColors.redSoft;
+});
 
 export function CustomerManagementScreen({
   mode,
 }: {
   mode: CustomerManagementMode;
 }) {
+  useColorScheme();
   const [tab, setTab] = useState<Tab>(
     mode === "utang" ? "utang" : "customers",
   );
@@ -1994,7 +2013,7 @@ function formatDate(value: string): string {
   });
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   container: { flex: 1, backgroundColor: SURFACE },
   flex: { flex: 1 },
   sheet: {

@@ -1,5 +1,6 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import {
   ActivityIndicator,
   Alert,
@@ -19,8 +20,10 @@ import { ThemedText as ThemedTextBase } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import {
   BottomTabInset,
+  createAdaptiveStyles,
   MaxContentWidth,
   Spacing,
+  subscribeToTheme,
   StoreColors,
 } from "@/constants/theme";
 import { StoreHeader } from "@/components/store-header";
@@ -57,18 +60,32 @@ import { routes } from "@backend/routes";
 
 type Tab = "products" | "movements";
 
-const BRAND_PURPLE = StoreColors.primary;
-const BRAND_DARK = StoreColors.header;
-const BRAND_LAVENDER = StoreColors.pale;
-const SURFACE = StoreColors.background;
-const INK = StoreColors.ink;
-const MUTED = StoreColors.muted;
-const LINE = StoreColors.line;
-const GREEN = StoreColors.primary;
-const GREEN_BG = StoreColors.greenSoft;
-const RED = StoreColors.red;
-const RED_BG = StoreColors.redSoft;
+let BRAND_PURPLE = StoreColors.primary;
+let BRAND_DARK = StoreColors.header;
+let BRAND_LAVENDER = StoreColors.pale;
+let SURFACE = StoreColors.background;
+let INK = StoreColors.ink;
+let MUTED = StoreColors.muted;
+let LINE = StoreColors.line;
+let GREEN = StoreColors.primary;
+let GREEN_BG = StoreColors.greenSoft;
+let RED = StoreColors.red;
+let RED_BG = StoreColors.redSoft;
 const SHEET_RADIUS = 28;
+
+subscribeToTheme(() => {
+  BRAND_PURPLE = StoreColors.primary;
+  BRAND_DARK = StoreColors.header;
+  BRAND_LAVENDER = StoreColors.pale;
+  SURFACE = StoreColors.background;
+  INK = StoreColors.ink;
+  MUTED = StoreColors.muted;
+  LINE = StoreColors.line;
+  GREEN = StoreColors.primary;
+  GREEN_BG = StoreColors.greenSoft;
+  RED = StoreColors.red;
+  RED_BG = StoreColors.redSoft;
+});
 
 /**
  * ThemedText that follows the grocery palette regardless of device theme.
@@ -86,6 +103,7 @@ function ThemedText(
 }
 
 export default function ProductsScreen() {
+  useColorScheme();
   const [tab, setTab] = useState<Tab>("products");
   const [search, setSearch] = useState("");
 
@@ -1338,7 +1356,7 @@ function inputStyle() {
   return [styles.input, { color: INK }];
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   container: { flex: 1, backgroundColor: SURFACE },
   flex: { flex: 1 },
   sheet: {

@@ -5,7 +5,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { StoreColors } from "@/constants/theme";
+import { createAdaptiveStyles, StoreColors } from "@/constants/theme";
 
 type StoreSkeletonVariant = "dashboard" | "list" | "product-grid" | "records";
 
@@ -130,7 +130,7 @@ export function StoreSkeletonOverlay({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   container: { flex: 1, width: "100%" },
   content: {
     flexGrow: 1,

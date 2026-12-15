@@ -8,13 +8,20 @@ import {
   View,
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 
 import { ThemedText } from "@/components/themed-text";
 import {
   StoreSkeleton,
   StoreSkeletonOverlay,
 } from "@/components/store-skeleton";
-import { BottomTabInset, MaxContentWidth, StoreColors } from "@/constants/theme";
+import {
+  BottomTabInset,
+  createAdaptiveStyles,
+  MaxContentWidth,
+  subscribeToTheme,
+  StoreColors,
+} from "@/constants/theme";
 import { StoreHeader } from "@/components/store-header";
 import type { Inventory } from "@backend/models/Inventory";
 import type { Product } from "@backend/models/Product";
@@ -30,20 +37,35 @@ import { routes } from "@backend/routes";
  * UI follows the fresh mint-and-cream grocery style used throughout the app.
  */
 
-const BRAND_PURPLE = StoreColors.primary;
-const BRAND_LAVENDER = StoreColors.pale;
-const SURFACE = StoreColors.background;
-const INK = StoreColors.ink;
-const MUTED = StoreColors.muted;
-const GREEN = StoreColors.primary;
-const GREEN_BG = StoreColors.greenSoft;
-const AMBER = StoreColors.amber;
-const AMBER_BG = StoreColors.amberSoft;
-const RED = StoreColors.red;
-const RED_BG = StoreColors.redSoft;
+let BRAND_PURPLE = StoreColors.primary;
+let BRAND_LAVENDER = StoreColors.pale;
+let SURFACE = StoreColors.background;
+let INK = StoreColors.ink;
+let MUTED = StoreColors.muted;
+let GREEN = StoreColors.primary;
+let GREEN_BG = StoreColors.greenSoft;
+let AMBER = StoreColors.amber;
+let AMBER_BG = StoreColors.amberSoft;
+let RED = StoreColors.red;
+let RED_BG = StoreColors.redSoft;
 const SHEET_RADIUS = 28;
 
+subscribeToTheme(() => {
+  BRAND_PURPLE = StoreColors.primary;
+  BRAND_LAVENDER = StoreColors.pale;
+  SURFACE = StoreColors.background;
+  INK = StoreColors.ink;
+  MUTED = StoreColors.muted;
+  GREEN = StoreColors.primary;
+  GREEN_BG = StoreColors.greenSoft;
+  AMBER = StoreColors.amber;
+  AMBER_BG = StoreColors.amberSoft;
+  RED = StoreColors.red;
+  RED_BG = StoreColors.redSoft;
+});
+
 export default function HomeScreen() {
+  useColorScheme();
   const [products, setProducts] = useState<Product[]>([]);
   const [inventory, setInventory] = useState<Inventory[]>([]);
   const [debtAccounts, setDebtAccounts] = useState<DebtAccountSummary[]>([]);
@@ -314,7 +336,7 @@ function ActionCard({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyles({
   container: { flex: 1, backgroundColor: SURFACE },
   body: {
     flex: 1,
