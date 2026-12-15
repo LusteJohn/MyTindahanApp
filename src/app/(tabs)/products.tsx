@@ -1368,7 +1368,6 @@ const styles = createAdaptiveStyles({
   },
   body: {
     flex: 1,
-    marginTop: -22,
     backgroundColor: SURFACE,
     borderTopLeftRadius: SHEET_RADIUS,
     borderTopRightRadius: SHEET_RADIUS,

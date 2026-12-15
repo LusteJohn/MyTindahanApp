@@ -1097,7 +1097,6 @@ const styles = createAdaptiveStyles({
   countBadgeText: { color: BRAND_PURPLE, fontSize: 12 },
   body: {
     flex: 1,
-    marginTop: -18,
     backgroundColor: SURFACE,
     borderTopLeftRadius: SHEET_RADIUS,
     borderTopRightRadius: SHEET_RADIUS,
