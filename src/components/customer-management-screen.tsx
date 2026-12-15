@@ -167,6 +167,53 @@ export function CustomerManagementScreen({
       <View style={styles.body}>
         {mode === "customers" ? (
           <>
+            {!loading && !error ? (
+              <View style={styles.customerHero}>
+                <View style={styles.customerHeroCopy}>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.customerHeroKicker}>
+                    YOUR NEIGHBORS
+                  </ThemedText>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.customerHeroTitle}>
+                    Your customer book
+                  </ThemedText>
+                  <ThemedText type="small" style={styles.customerHeroText}>
+                    Keep familiar faces and credit details together.
+                  </ThemedText>
+                  <View style={styles.customerHeroStats}>
+                    <View style={styles.customerHeroStat}>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.customerHeroStatValue}>
+                        {customers.length}
+                      </ThemedText>
+                      <ThemedText style={styles.customerHeroStatLabel}>
+                        customers
+                      </ThemedText>
+                    </View>
+                    <View style={styles.customerHeroStat}>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.customerHeroStatValue}>
+                        {groups.length}
+                      </ThemedText>
+                      <ThemedText style={styles.customerHeroStatLabel}>
+                        groups
+                      </ThemedText>
+                    </View>
+                  </View>
+                </View>
+                <Image
+                  source={require("@/assets/images/customer-hero.webp")}
+                  accessibilityLabel="Customer shopping at a neighborhood store"
+                  resizeMode="contain"
+                  style={styles.customerHeroImage}
+                />
+              </View>
+            ) : null}
             <View style={styles.searchWrap}>
               <View style={styles.searchBox}>
                 <ThemedText style={styles.searchIcon}>⌕</ThemedText>
@@ -2055,6 +2102,42 @@ const styles = createAdaptiveStyles({
     alignItems: "center",
   },
   countBadgeText: { color: BRAND_PURPLE, fontSize: 12 },
+
+  customerHero: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 14,
+    marginBottom: 4,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: StoreColors.outline,
+    backgroundColor: StoreColors.pale,
+    overflow: "hidden",
+  },
+  customerHeroCopy: { flex: 1, gap: 4 },
+  customerHeroKicker: {
+    color: BRAND_PURPLE,
+    fontSize: 9,
+    letterSpacing: 0.8,
+  },
+  customerHeroTitle: { color: INK, fontSize: 18, lineHeight: 22 },
+  customerHeroText: { color: MUTED, fontSize: 11, lineHeight: 15 },
+  customerHeroStats: { flexDirection: "row", gap: 7, marginTop: 3 },
+  customerHeroStat: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: StoreColors.surface,
+  },
+  customerHeroStatValue: { color: BRAND_PURPLE, fontSize: 12 },
+  customerHeroStatLabel: { color: MUTED, fontSize: 9 },
+  customerHeroImage: { width: 94, height: 110 },
 
   searchWrap: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 },
   searchBox: {
