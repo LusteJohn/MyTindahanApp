@@ -1,6 +1,8 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Image,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { MaxContentWidth, StoreColors } from "@/constants/theme";
+import { resolveProductImageSource } from "@/constants/product-images";
 import { routes } from "@backend/routes";
 import type { Customer } from "@backend/models/Customer";
 import type { CustomerGroup } from "@backend/models/CustomerGroup";
@@ -19,6 +22,27 @@ import type { Inventory } from "@backend/models/Inventory";
 import type { Product } from "@backend/models/Product";
 
 type DebtType = "INDIVIDUAL" | "COMMON";
+type UtangStep = 1 | 2 | 3;
+
+type UtangReceipt = {
+  reference: string;
+  customerName: string;
+  customerCode: string | null;
+  contactNumber: string | null;
+  debtType: DebtType;
+  groupName: string | null;
+  participants: string[];
+  date: Date;
+  description: string | null;
+  items: {
+    name: string;
+    quantity: number;
+    unit: string;
+    unitPriceCentavos: number;
+    lineTotalCentavos: number;
+  }[];
+  totalCentavos: number;
+};
 
 export function ProductUtangForm({
   customers,
@@ -35,6 +59,7 @@ export function ProductUtangForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [step, setStep] = useState<UtangStep>(1);
   const [debtType, setDebtType] = useState<DebtType>("INDIVIDUAL");
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [groupId, setGroupId] = useState<number | null>(null);
@@ -44,6 +69,7 @@ export function ProductUtangForm({
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<UtangReceipt | null>(null);
 
   const stockByProduct = new Map(
     inventory.map((item) => [item.product_id, item.quantity]),
@@ -61,6 +87,9 @@ export function ProductUtangForm({
   );
   const responsibleCustomerId =
     debtType === "INDIVIDUAL" ? customerId : payerId;
+  const selectedCustomer = customers.find(
+    (customer) => customer.id === responsibleCustomerId,
+  );
 
   async function selectGroup(id: number) {
     setGroupId(id);
@@ -83,6 +112,38 @@ export function ProductUtangForm({
       ...items,
       [productId]: next === 0 ? "" : String(next),
     }));
+  }
+
+  function handleNext() {
+    setError(null);
+    if (step === 1) {
+      if (responsibleCustomerId == null) {
+        setError(
+          debtType === "COMMON"
+            ? "Choose the person responsible for collecting the full amount"
+            : "Choose a customer",
+        );
+        return;
+      }
+      if (debtType === "COMMON" && groupId == null) {
+        setError("Choose a customer group");
+        return;
+      }
+      if (debtType === "COMMON" && groupMembers.length === 0) {
+        setError("Choose a customer group with members");
+        return;
+      }
+      setStep(2);
+      return;
+    }
+
+    if (step === 2) {
+      if (cart.length === 0) {
+        setError("Add at least one product");
+        return;
+      }
+      setStep(3);
+    }
   }
 
   async function handleSave() {
@@ -120,7 +181,40 @@ export function ProductUtangForm({
         setError(result.error);
         return;
       }
-      onSaved();
+      setReceipt({
+        reference: `CR-${String(result.data).padStart(6, "0")}`,
+        customerName: selectedCustomer
+          ? `${selectedCustomer.first_name} ${selectedCustomer.last_name}`.trim()
+          : "Customer",
+        customerCode: selectedCustomer?.customer_code ?? null,
+        contactNumber: selectedCustomer?.contact_number ?? null,
+        debtType,
+        groupName:
+          debtType === "COMMON"
+            ? groups.find((group) => group.id === groupId)?.group_name ?? null
+            : null,
+        participants:
+          debtType === "COMMON"
+            ? groupMembers.map((member) =>
+                `${member.first_name} ${member.last_name}`.trim(),
+              )
+            : [],
+        date: new Date(),
+        description: description.trim() || null,
+        items: cart.map(({ product, quantity }) => {
+          const unitPriceCentavos = Math.round(
+            product.selling_price * 100,
+          );
+          return {
+            name: product.product_name,
+            quantity,
+            unit: product.unit,
+            unitPriceCentavos,
+            lineTotalCentavos: Math.round(unitPriceCentavos * quantity),
+          };
+        }),
+        totalCentavos,
+      });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -145,7 +239,15 @@ export function ProductUtangForm({
       </SafeAreaView>
       <SafeAreaView style={styles.sheet} edges={["bottom"]}>
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.typeRow}>
+          <UtangStepProgress step={step} />
+
+          {step === 1 ? (
+            <>
+              <StepHeading
+                title="Choose the customer"
+                subtitle="Select who is responsible for this utang."
+              />
+              <View style={styles.typeRow}>
             {(["INDIVIDUAL", "COMMON"] as DebtType[]).map((type) => (
               <Pressable
                 key={type}
@@ -163,9 +265,9 @@ export function ProductUtangForm({
                 </ThemedText>
               </Pressable>
             ))}
-          </View>
+              </View>
 
-          {debtType === "INDIVIDUAL" ? (
+              {debtType === "INDIVIDUAL" ? (
             <View style={styles.field}>
               <ThemedText type="smallBold" style={styles.label}>
                 Customer
@@ -206,7 +308,7 @@ export function ProductUtangForm({
                 </View>
               )}
             </View>
-          ) : (
+              ) : (
             <>
               <ThemedText type="small" style={styles.commonNote}>
                 Group members are recorded as participants. The selected
@@ -279,9 +381,17 @@ export function ProductUtangForm({
                 )}
               </View>
             </>
-          )}
+              )}
+            </>
+          ) : null}
 
-          <View style={styles.field}>
+          {step === 2 ? (
+            <>
+              <StepHeading
+                title="Select products"
+                subtitle="Add the items and quantities the customer is taking."
+              />
+              <View style={styles.field}>
             <ThemedText type="smallBold" style={styles.label}>
               Products and quantity
             </ThemedText>
@@ -292,8 +402,27 @@ export function ProductUtangForm({
             ) : (
               activeProducts.map((product) => {
                 const quantity = quantities[product.id] ?? "";
+                const imageSource = resolveProductImageSource(
+                  product.image_uri,
+                );
                 return (
                   <View key={product.id} style={styles.productRow}>
+                    {imageSource ? (
+                      <Image
+                        source={imageSource}
+                        accessibilityLabel={`${product.product_name} image`}
+                        resizeMode="contain"
+                        style={styles.productImage}
+                      />
+                    ) : (
+                      <View style={styles.productImagePlaceholder}>
+                        <ThemedText
+                          type="smallBold"
+                          style={styles.productImagePlaceholderText}>
+                          {product.product_name.slice(0, 1)}
+                        </ThemedText>
+                      </View>
+                    )}
                     <View style={styles.productInfo}>
                       <ThemedText type="smallBold" style={styles.productName}>
                         {product.product_name}
@@ -335,9 +464,9 @@ export function ProductUtangForm({
                 );
               })
             )}
-          </View>
+              </View>
 
-          <View style={styles.totalCard}>
+              <View style={styles.totalCard}>
             <ThemedText type="small" style={styles.muted}>
               {cart.length} product{cart.length === 1 ? "" : "s"} · Total
             </ThemedText>
@@ -347,9 +476,109 @@ export function ProductUtangForm({
             <ThemedText type="small" style={styles.muted}>
               Stock will be reduced when this debt is saved.
             </ThemedText>
-          </View>
+              </View>
+            </>
+          ) : null}
 
-          <View style={styles.field}>
+          {step === 3 ? (
+            <>
+              <StepHeading
+                title="Confirm the utang"
+                subtitle="Review the customer and products before saving."
+              />
+              <View style={styles.reviewCustomerCard}>
+                <ThemedText type="small" style={styles.muted}>
+                  {debtType === "COMMON"
+                    ? "Responsible collector"
+                    : "Customer"}
+                </ThemedText>
+                <ThemedText type="smallBold" style={styles.reviewCustomerName}>
+                  {selectedCustomer
+                    ? `${selectedCustomer.first_name} ${selectedCustomer.last_name}`
+                    : "Select a customer"}
+                </ThemedText>
+                {debtType === "COMMON" ? (
+                  <ThemedText type="small" style={styles.muted}>
+                    Common ·{" "}
+                    {groups.find((group) => group.id === groupId)?.group_name}
+                    {groupMembers.length > 0
+                      ? ` · ${groupMembers.length} participant${groupMembers.length === 1 ? "" : "s"}`
+                      : ""}
+                  </ThemedText>
+                ) : null}
+                {description.trim() ? (
+                  <ThemedText type="small" style={styles.muted}>
+                    Note: {description.trim()}
+                  </ThemedText>
+                ) : null}
+              </View>
+
+              <View style={styles.reviewItems}>
+                <ThemedText type="smallBold" style={styles.label}>
+                  Products ({cart.length})
+                </ThemedText>
+                {cart.map(({ product, quantity }) => {
+                  const imageSource = resolveProductImageSource(
+                    product.image_uri,
+                  );
+                  const unitPriceCentavos = Math.round(
+                    product.selling_price * 100,
+                  );
+
+                  return (
+                    <View key={product.id} style={styles.reviewItem}>
+                      {imageSource ? (
+                        <Image
+                          source={imageSource}
+                          accessibilityLabel={`${product.product_name} image`}
+                          resizeMode="contain"
+                          style={styles.reviewImage}
+                        />
+                      ) : (
+                        <View style={styles.reviewImagePlaceholder}>
+                          <ThemedText
+                            type="smallBold"
+                            style={styles.productImagePlaceholderText}>
+                            {product.product_name.slice(0, 1)}
+                          </ThemedText>
+                        </View>
+                      )}
+                      <View style={styles.reviewItemCopy}>
+                        <ThemedText
+                          type="smallBold"
+                          style={styles.productName}>
+                          {product.product_name}
+                        </ThemedText>
+                        <ThemedText type="small" style={styles.muted}>
+                          {quantity} {product.unit} ×{" "}
+                          {formatPesos(unitPriceCentavos)}
+                        </ThemedText>
+                      </View>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.reviewItemAmount}>
+                        {formatPesos(
+                          Math.round(unitPriceCentavos * quantity),
+                        )}
+                      </ThemedText>
+                    </View>
+                  );
+                })}
+              </View>
+
+              <View style={styles.totalCard}>
+                <ThemedText type="small" style={styles.muted}>
+                  Total utang
+                </ThemedText>
+                <ThemedText type="subtitle" style={styles.total}>
+                  {formatPesos(totalCentavos)}
+                </ThemedText>
+                <ThemedText type="small" style={styles.muted}>
+                  Stock will be reduced after you approve and save.
+                </ThemedText>
+              </View>
+
+              <View style={styles.field}>
             <ThemedText type="smallBold" style={styles.label}>
               Note (optional)
             </ThemedText>
@@ -360,7 +589,9 @@ export function ProductUtangForm({
               placeholderTextColor={StoreColors.muted}
               style={styles.input}
             />
-          </View>
+              </View>
+            </>
+          ) : null}
 
           {error ? (
             <ThemedText type="small" style={styles.error}>
@@ -370,26 +601,265 @@ export function ProductUtangForm({
         </ScrollView>
 
         <View style={styles.footer}>
-          <Pressable onPress={onClose} style={styles.cancelButton}>
+          <Pressable
+            onPress={() => {
+              setError(null);
+              if (step === 1) onClose();
+              else setStep(step === 3 ? 2 : 1);
+            }}
+            style={styles.cancelButton}>
             <ThemedText type="smallBold" style={styles.cancelText}>
-              Cancel
+              {step === 1 ? "Cancel" : "Back"}
             </ThemedText>
           </Pressable>
           <Pressable
-            onPress={handleSave}
+            onPress={step === 3 ? handleSave : handleNext}
             disabled={saving}
             style={[styles.saveButton, saving && styles.disabled]}>
             {saving ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <ThemedText type="smallBold" style={styles.saveText}>
-                Save utang
+                {step === 1
+                  ? "Continue"
+                  : step === 2
+                    ? "Review utang"
+                    : "Approve & save"}
               </ThemedText>
             )}
           </Pressable>
         </View>
       </SafeAreaView>
+      <UtangReceiptModal
+        receipt={receipt}
+        onDone={() => {
+          setReceipt(null);
+          onSaved();
+        }}
+      />
     </ThemedView>
+  );
+}
+
+function UtangStepProgress({ step }: { step: UtangStep }) {
+  const steps = ["Customer", "Products", "Confirm"];
+  return (
+    <View style={styles.progressWrap}>
+      <ThemedText type="smallBold" style={styles.progressEyebrow}>
+        STEP {step} OF 3
+      </ThemedText>
+      <View style={styles.progressRow}>
+        {steps.map((label, index) => {
+          const number = index + 1;
+          const complete = number <= step;
+          return (
+            <View key={label} style={styles.progressStep}>
+              <View
+                style={[
+                  styles.progressTrack,
+                  complete && styles.progressTrackActive,
+                ]}
+              />
+              <ThemedText
+                type="small"
+                style={[
+                  styles.progressLabel,
+                  number === step && styles.progressLabelCurrent,
+                ]}>
+                {label}
+              </ThemedText>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function StepHeading({
+  title,
+  subtitle,
+}: {
+  title: string;
+  subtitle: string;
+}) {
+  return (
+    <View style={styles.stepHeading}>
+      <ThemedText type="subtitle" style={styles.stepTitle}>
+        {title}
+      </ThemedText>
+      <ThemedText type="small" style={styles.muted}>
+        {subtitle}
+      </ThemedText>
+    </View>
+  );
+}
+
+function UtangReceiptModal({
+  receipt,
+  onDone,
+}: {
+  receipt: UtangReceipt | null;
+  onDone: () => void;
+}) {
+  return (
+    <Modal
+      visible={receipt != null}
+      transparent
+      animationType="fade"
+      onRequestClose={onDone}>
+      <View style={styles.receiptBackdrop}>
+        <SafeAreaView style={styles.receiptSafeArea}>
+          <View style={styles.receiptCard}>
+            <ScrollView
+              contentContainerStyle={styles.receiptContent}
+              showsVerticalScrollIndicator={false}>
+              <View style={styles.receiptBrand}>
+                <ThemedText type="smallBold" style={styles.receiptEyebrow}>
+                  MYTINDahan · CUSTOMER CREDIT
+                </ThemedText>
+                <ThemedText type="subtitle" style={styles.receiptTitle}>
+                  Utang approved
+                </ThemedText>
+                <ThemedText type="small" style={styles.receiptApprovedText}>
+                  Utang recorded successfully
+                </ThemedText>
+                <ThemedText type="small" style={styles.muted}>
+                  {receipt?.date.toLocaleString("en-PH", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}
+                </ThemedText>
+              </View>
+
+              <View style={styles.receiptMeta}>
+                <ReceiptDetail label="Receipt" value={receipt?.reference} />
+                <ReceiptDetail
+                  label={
+                    receipt?.debtType === "COMMON"
+                      ? "Responsible collector"
+                      : "Customer"
+                  }
+                  value={receipt?.customerName}
+                />
+                {receipt?.customerCode ? (
+                  <ReceiptDetail
+                    label="Customer code"
+                    value={receipt.customerCode}
+                  />
+                ) : null}
+                {receipt?.contactNumber ? (
+                  <ReceiptDetail
+                    label="Contact"
+                    value={receipt.contactNumber}
+                  />
+                ) : null}
+                <ReceiptDetail
+                  label="Utang type"
+                  value={
+                    receipt?.debtType === "COMMON"
+                      ? "Common"
+                      : "Individual"
+                  }
+                />
+                {receipt?.groupName ? (
+                  <ReceiptDetail label="Group" value={receipt.groupName} />
+                ) : null}
+                {receipt?.participants.length ? (
+                  <ReceiptDetail
+                    label="Participants"
+                    value={receipt.participants.join(", ")}
+                  />
+                ) : null}
+              </View>
+
+              <View style={styles.receiptDivider} />
+              <View style={styles.receiptItemsHeader}>
+                <ThemedText type="smallBold" style={styles.receiptSectionTitle}>
+                  ITEMS
+                </ThemedText>
+                <ThemedText type="smallBold" style={styles.receiptSectionTitle}>
+                  AMOUNT
+                </ThemedText>
+              </View>
+              {receipt?.items.map((item, index) => (
+                <View
+                  key={`${item.name}-${index}`}
+                  style={styles.receiptItem}>
+                  <View style={styles.receiptItemCopy}>
+                    <ThemedText
+                      type="smallBold"
+                      style={styles.receiptItemName}>
+                      {item.name}
+                    </ThemedText>
+                    <ThemedText type="small" style={styles.muted}>
+                      {item.quantity} {item.unit} ×{" "}
+                      {formatPesos(item.unitPriceCentavos)}
+                    </ThemedText>
+                  </View>
+                  <ThemedText type="smallBold" style={styles.receiptAmount}>
+                    {formatPesos(item.lineTotalCentavos)}
+                  </ThemedText>
+                </View>
+              ))}
+
+              {receipt?.description ? (
+                <View style={styles.receiptNote}>
+                  <ThemedText type="smallBold" style={styles.receiptItemName}>
+                    Note
+                  </ThemedText>
+                  <ThemedText type="small" style={styles.muted}>
+                    {receipt.description}
+                  </ThemedText>
+                </View>
+              ) : null}
+
+              <View style={styles.receiptDivider} />
+              <View style={styles.receiptTotalRow}>
+                <ThemedText type="smallBold" style={styles.receiptTotalLabel}>
+                  TOTAL UTANG
+                </ThemedText>
+                <ThemedText type="subtitle" style={styles.receiptTotal}>
+                  {formatPesos(receipt?.totalCentavos ?? 0)}
+                </ThemedText>
+              </View>
+              <ThemedText type="small" style={styles.receiptFooter}>
+                Keep this receipt for your records.
+              </ThemedText>
+            </ScrollView>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={onDone}
+              style={styles.receiptDoneButton}>
+              <ThemedText type="smallBold" style={styles.receiptDoneText}>
+                Done
+              </ThemedText>
+            </Pressable>
+          </View>
+        </SafeAreaView>
+      </View>
+    </Modal>
+  );
+}
+
+function ReceiptDetail({
+  label,
+  value,
+}: {
+  label: string;
+  value?: string | null;
+}) {
+  if (!value) return null;
+  return (
+    <View style={styles.receiptDetail}>
+      <ThemedText type="small" style={styles.muted}>
+        {label}
+      </ThemedText>
+      <ThemedText type="smallBold" style={styles.receiptItemName}>
+        {value}
+      </ThemedText>
+    </View>
   );
 }
 
@@ -441,6 +911,24 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   content: { padding: 18, gap: 14 },
+  progressWrap: { gap: 8, paddingBottom: 4 },
+  progressEyebrow: {
+    color: StoreColors.primary,
+    fontSize: 10,
+    letterSpacing: 1,
+  },
+  progressRow: { flexDirection: "row", gap: 8 },
+  progressStep: { flex: 1, gap: 6 },
+  progressTrack: {
+    height: 5,
+    borderRadius: 4,
+    backgroundColor: StoreColors.line,
+  },
+  progressTrackActive: { backgroundColor: StoreColors.primary },
+  progressLabel: { color: StoreColors.muted, fontSize: 11 },
+  progressLabelCurrent: { color: StoreColors.primary, fontWeight: "700" },
+  stepHeading: { gap: 4, paddingVertical: 2 },
+  stepTitle: { color: StoreColors.ink, fontWeight: "800" },
   typeRow: { flexDirection: "row", gap: 10 },
   typeButton: {
     flex: 1,
@@ -493,10 +981,28 @@ const styles = StyleSheet.create({
   productRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 8,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: StoreColors.line,
+  },
+  productImage: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+    backgroundColor: StoreColors.surface,
+  },
+  productImagePlaceholder: {
+    width: 52,
+    height: 52,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: StoreColors.greenSoft,
+  },
+  productImagePlaceholderText: {
+    color: StoreColors.primary,
+    fontSize: 18,
   },
   productInfo: { flex: 1, gap: 3 },
   productName: { color: StoreColors.ink },
@@ -527,6 +1033,40 @@ const styles = StyleSheet.create({
     backgroundColor: StoreColors.greenSoft,
   },
   total: { color: StoreColors.primary, fontSize: 28, fontWeight: "800" },
+  reviewCustomerCard: {
+    padding: 14,
+    gap: 4,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  reviewCustomerName: { color: StoreColors.ink, fontSize: 16 },
+  reviewItems: { gap: 10 },
+  reviewItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: StoreColors.line,
+  },
+  reviewImage: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: StoreColors.surface,
+  },
+  reviewImagePlaceholder: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: StoreColors.greenSoft,
+  },
+  reviewItemCopy: { flex: 1, gap: 3 },
+  reviewItemAmount: { color: StoreColors.ink },
   input: {
     padding: 13,
     borderRadius: 14,
@@ -557,4 +1097,86 @@ const styles = StyleSheet.create({
   },
   saveText: { color: "#FFFFFF" },
   disabled: { opacity: 0.6 },
+  receiptBackdrop: {
+    flex: 1,
+    justifyContent: "center",
+    padding: 18,
+    backgroundColor: "rgba(19, 34, 28, 0.58)",
+  },
+  receiptSafeArea: {
+    maxHeight: "92%",
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
+  },
+  receiptCard: {
+    overflow: "hidden",
+    borderRadius: 24,
+    backgroundColor: StoreColors.background,
+  },
+  receiptContent: { padding: 22, gap: 14 },
+  receiptBrand: { alignItems: "center", gap: 5, paddingBottom: 4 },
+  receiptEyebrow: {
+    color: StoreColors.primary,
+    fontSize: 10,
+    letterSpacing: 1,
+  },
+  receiptTitle: { color: StoreColors.ink, fontWeight: "800" },
+  receiptApprovedText: {
+    color: StoreColors.primary,
+    fontWeight: "700",
+  },
+  receiptMeta: { gap: 9 },
+  receiptDetail: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  receiptDivider: {
+    width: "100%",
+    borderTopWidth: 1,
+    borderStyle: "dashed",
+    borderColor: StoreColors.line,
+  },
+  receiptItemsHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  receiptSectionTitle: {
+    color: StoreColors.muted,
+    fontSize: 10,
+    letterSpacing: 0.8,
+  },
+  receiptItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  receiptItemCopy: { flex: 1, gap: 3 },
+  receiptItemName: { color: StoreColors.ink },
+  receiptAmount: { color: StoreColors.ink },
+  receiptNote: { gap: 4 },
+  receiptTotalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  receiptTotalLabel: { color: StoreColors.ink, letterSpacing: 0.5 },
+  receiptTotal: {
+    color: StoreColors.primary,
+    fontWeight: "800",
+    fontSize: 24,
+  },
+  receiptFooter: { color: StoreColors.muted, textAlign: "center" },
+  receiptDoneButton: {
+    alignItems: "center",
+    marginHorizontal: 20,
+    marginBottom: 18,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: StoreColors.primary,
+  },
+  receiptDoneText: { color: "#FFFFFF" },
 });
