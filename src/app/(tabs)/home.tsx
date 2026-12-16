@@ -25,13 +25,15 @@ import {
 import { StoreHeader } from "@/components/store-header";
 import type { Inventory } from "@backend/models/Inventory";
 import type { Product } from "@backend/models/Product";
+import type { Sale } from "@backend/models/Sale";
+import type { SaleItem } from "@backend/models/SaleItem";
 import type { DebtAccountSummary } from "@backend/models/DebtLedger";
 import { routes } from "@backend/routes";
 
 /**
  * Home dashboard.
  *
- * Card-based overview of inventory health, sample sales trends, and restocking.
+ * Card-based overview of inventory health, recorded sales trends, and restocking.
  *
  * UI follows the fresh mint-and-cream grocery style used throughout the app.
  */
@@ -48,27 +50,6 @@ let AMBER_BG = StoreColors.amberSoft;
 let RED = StoreColors.red;
 let RED_BG = StoreColors.redSoft;
 const SHEET_RADIUS = 28;
-const SAMPLE_WEEKLY_SALES = [
-  { day: "Mon", sales: 420 },
-  { day: "Tue", sales: 560 },
-  { day: "Wed", sales: 390 },
-  { day: "Thu", sales: 680 },
-  { day: "Fri", sales: 740 },
-  { day: "Sat", sales: 920 },
-  { day: "Sun", sales: 630 },
-] as const;
-const SAMPLE_TOP_PRODUCTS = [
-  { name: "Instant noodles", units: 36 },
-  { name: "Coffee sachets", units: 28 },
-  { name: "Canned goods", units: 21 },
-  { name: "Juice drinks", units: 15 },
-] as const;
-const MAX_SAMPLE_SALES = Math.max(
-  ...SAMPLE_WEEKLY_SALES.map((entry) => entry.sales),
-);
-const MAX_SAMPLE_PRODUCT_UNITS = Math.max(
-  ...SAMPLE_TOP_PRODUCTS.map((entry) => entry.units),
-);
 
 subscribeToTheme(() => {
   BRAND_PURPLE = StoreColors.primary;
@@ -89,6 +70,8 @@ export default function HomeScreen() {
   const [products, setProducts] = useState<Product[]>([]);
   const [inventory, setInventory] = useState<Inventory[]>([]);
   const [debtAccounts, setDebtAccounts] = useState<DebtAccountSummary[]>([]);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [saleItems, setSaleItems] = useState<SaleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,16 +79,28 @@ export default function HomeScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [productRes, inventoryRes, debtRes] = await Promise.all([
+      const [
+        productRes,
+        inventoryRes,
+        debtRes,
+        salesRes,
+        saleItemsRes,
+      ] = await Promise.all([
         routes.products.list(),
         routes.inventory.list(),
         routes.debtLedger.listAccounts(),
+        routes.sales.list(),
+        routes.saleItems.list(),
       ]);
       if (productRes.ok) setProducts(productRes.data);
       else setError(productRes.error);
       if (inventoryRes.ok) setInventory(inventoryRes.data);
       if (debtRes.ok) setDebtAccounts(debtRes.data);
       else setError(debtRes.error);
+      if (salesRes.ok) setSales(salesRes.data);
+      else setError(salesRes.error);
+      if (saleItemsRes.ok) setSaleItems(saleItemsRes.data);
+      else setError(saleItemsRes.error);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -135,6 +130,18 @@ export default function HomeScreen() {
   const outstandingDebtCentavos = debtAccounts.reduce(
     (total, account) => total + account.outstanding_centavos,
     0,
+  );
+  const { weeklySales, popularProducts } = buildWeeklySalesReport(
+    sales,
+    saleItems,
+  );
+  const maxWeeklySales = Math.max(
+    0,
+    ...weeklySales.map((entry) => entry.sales),
+  );
+  const maxProductUnits = Math.max(
+    0,
+    ...popularProducts.map((entry) => entry.units),
   );
 
   const restock: { product: Product; quantity: number; reorder: number }[] = [];
@@ -232,7 +239,6 @@ export default function HomeScreen() {
               />
             </View>
 
-            {/* Placeholder charts until sales reporting is connected. */}
             <ThemedText type="smallBold" style={styles.sectionTitle}>
               Store trends
             </ThemedText>
@@ -240,39 +246,44 @@ export default function HomeScreen() {
               <View style={styles.chartHeader}>
                 <View style={styles.chartHeading}>
                   <ThemedText type="smallBold" style={styles.chartTitle}>
-                    Weekly sales
+                    Daily sales
                   </ThemedText>
                   <ThemedText type="small" style={styles.chartSubtitle}>
-                    Daily sample totals
-                  </ThemedText>
-                </View>
-                <View style={styles.sampleBadge}>
-                  <ThemedText type="smallBold" style={styles.sampleBadgeText}>
-                    SAMPLE
+                    Recorded totals · last 7 days
                   </ThemedText>
                 </View>
               </View>
               <View
                 accessible
                 accessibilityRole="image"
-                accessibilityLabel="Sample weekly sales bar chart in pesos">
+                accessibilityLabel={`Daily sales for the last seven days: ${weeklySales
+                  .map(
+                    ({ day, sales: total }) =>
+                      `${day}, ${formatCompactPesos(total)}`,
+                  )
+                  .join(", ")}`}>
                 <View style={styles.barChart}>
-                  {SAMPLE_WEEKLY_SALES.map(({ day, sales }, index) => {
+                  {weeklySales.map(({ day, sales: total }, index) => {
                     const colors = [BRAND_PURPLE, AMBER, GREEN, RED];
                     return (
                       <View key={day} style={styles.barColumn}>
-                        <ThemedText style={styles.barValue}>
-                          ₱{sales}
+                        <ThemedText
+                          style={styles.barValue}
+                          numberOfLines={1}>
+                          {formatCompactPesos(total)}
                         </ThemedText>
                         <View style={styles.barTrack}>
                           <View
                             style={[
                               styles.barFill,
                               {
-                                height: Math.max(
-                                  (sales / MAX_SAMPLE_SALES) * 106,
-                                  8,
-                                ),
+                                height:
+                                  maxWeeklySales > 0 && total > 0
+                                    ? Math.max(
+                                        (total / maxWeeklySales) * 106,
+                                        8,
+                                      )
+                                    : 0,
                                 backgroundColor: colors[index % colors.length],
                               },
                             ]}
@@ -285,7 +296,9 @@ export default function HomeScreen() {
                 </View>
               </View>
               <ThemedText type="small" style={styles.chartFootnote}>
-                Placeholder figures · not connected to sales yet
+                {maxWeeklySales > 0
+                  ? "Based on saved sales transactions."
+                  : "No sales recorded in the last 7 days."}
               </ThemedText>
             </View>
 
@@ -296,53 +309,54 @@ export default function HomeScreen() {
                     Popular products
                   </ThemedText>
                   <ThemedText type="small" style={styles.chartSubtitle}>
-                    Sample units sold this week
-                  </ThemedText>
-                </View>
-                <View style={styles.sampleBadge}>
-                  <ThemedText type="smallBold" style={styles.sampleBadgeText}>
-                    SAMPLE
+                    Units sold · last 7 days
                   </ThemedText>
                 </View>
               </View>
               <View
                 accessible
                 accessibilityRole="image"
-                accessibilityLabel="Sample horizontal bar chart of popular products">
-                {SAMPLE_TOP_PRODUCTS.map(({ name, units }, index) => {
-                  const colors = [BRAND_PURPLE, AMBER, GREEN, RED];
-                  const ratio = units / MAX_SAMPLE_PRODUCT_UNITS;
-                  return (
-                    <View key={name} style={styles.productChartRow}>
-                      <View style={styles.productChartLabels}>
-                        <ThemedText
-                          type="small"
-                          numberOfLines={1}
-                          style={styles.productChartName}>
-                          {name}
-                        </ThemedText>
-                        <ThemedText style={styles.productChartUnits}>
-                          {units} units
-                        </ThemedText>
+                accessibilityLabel={`Top products by units sold: ${popularProducts
+                  .map(({ name, units }) => `${name}, ${formatUnits(units)} units`)
+                  .join(", ")}`}>
+                {popularProducts.length === 0 ? (
+                  <ThemedText type="small" style={styles.chartFootnote}>
+                    No product sales recorded in the last 7 days.
+                  </ThemedText>
+                ) : (
+                  popularProducts.map(({ name, units }, index) => {
+                    const colors = [BRAND_PURPLE, AMBER, GREEN, RED];
+                    const ratio =
+                      maxProductUnits > 0 ? units / maxProductUnits : 0;
+                    return (
+                      <View key={name} style={styles.productChartRow}>
+                        <View style={styles.productChartLabels}>
+                          <ThemedText
+                            type="small"
+                            numberOfLines={1}
+                            style={styles.productChartName}>
+                            {name}
+                          </ThemedText>
+                          <ThemedText style={styles.productChartUnits}>
+                            {formatUnits(units)} units
+                          </ThemedText>
+                        </View>
+                        <View style={styles.horizontalBarTrack}>
+                          <View
+                            style={[
+                              styles.horizontalBarFill,
+                              {
+                                width: `${Math.round(ratio * 100)}%` as `${number}%`,
+                                backgroundColor: colors[index % colors.length],
+                              },
+                            ]}
+                          />
+                        </View>
                       </View>
-                      <View style={styles.horizontalBarTrack}>
-                        <View
-                          style={[
-                            styles.horizontalBarFill,
-                            {
-                              width: `${Math.round(ratio * 100)}%` as `${number}%`,
-                              backgroundColor: colors[index % colors.length],
-                            },
-                          ]}
-                        />
-                      </View>
-                    </View>
-                  );
-                })}
+                    );
+                  })
+                )}
               </View>
-              <ThemedText type="small" style={styles.chartFootnote}>
-                Example data only · replace with real sales reports later
-              </ThemedText>
             </View>
 
             {/* Needs restock */}
@@ -426,6 +440,91 @@ function StatCard({
   );
 }
 
+function buildWeeklySalesReport(
+  sales: Sale[],
+  saleItems: SaleItem[],
+  now = new Date(),
+) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() - (6 - index));
+    return {
+      date: formatLocalDateKey(date),
+      day: date.toLocaleDateString("en-PH", { weekday: "short" }),
+    };
+  });
+  const salesByDate = new Map<string, number>();
+  for (const { date } of days) salesByDate.set(date, 0);
+
+  const saleIdsInRange = new Set<number>();
+  for (const sale of sales) {
+    const date = getLocalDateKey(sale.transaction_date);
+    if (!date || !salesByDate.has(date)) continue;
+    const amount = Number(sale.total_amount);
+    if (Number.isFinite(amount)) {
+      salesByDate.set(date, (salesByDate.get(date) ?? 0) + amount);
+    }
+    saleIdsInRange.add(sale.id);
+  }
+
+  const productTotals = new Map<string, { name: string; units: number }>();
+  for (const item of saleItems) {
+    if (!saleIdsInRange.has(item.sale_id)) continue;
+    const name = item.product_name.trim();
+    const units = Number(item.quantity);
+    if (!name || !Number.isFinite(units) || units <= 0) continue;
+
+    const key = name.toLowerCase();
+    const product = productTotals.get(key);
+    if (product) product.units += units;
+    else productTotals.set(key, { name, units });
+  }
+
+  return {
+    weeklySales: days.map(({ date, day }) => ({
+      day,
+      sales: salesByDate.get(date) ?? 0,
+    })),
+    popularProducts: [...productTotals.values()]
+      .sort(
+        (first, second) =>
+          second.units - first.units ||
+          first.name.localeCompare(second.name),
+      )
+      .slice(0, 4),
+  };
+}
+
+function getLocalDateKey(value: string): string | null {
+  const dateOnly = /^(\d{4}-\d{2}-\d{2})/.exec(value);
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  if (dateOnly && !hasTimezone) return dateOnly[1];
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return formatLocalDateKey(date);
+}
+
+function formatLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatCompactPesos(value: number): string {
+  if (Math.abs(value) >= 1_000_000) {
+    return `₱${(value / 1_000_000).toFixed(1)}m`;
+  }
+  if (Math.abs(value) >= 1_000) return `₱${(value / 1_000).toFixed(1)}k`;
+  return `₱${Math.round(value).toLocaleString("en-PH")}`;
+}
+
+function formatUnits(value: number): string {
+  return value.toLocaleString("en-PH", { maximumFractionDigits: 2 });
+}
+
 const styles = createAdaptiveStyles({
   container: { flex: 1, backgroundColor: SURFACE },
   body: {
@@ -497,13 +596,6 @@ const styles = createAdaptiveStyles({
   chartHeading: { gap: 2 },
   chartTitle: { color: INK },
   chartSubtitle: { color: MUTED, fontSize: 11 },
-  sampleBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 12,
-    backgroundColor: AMBER_BG,
-  },
-  sampleBadgeText: { color: AMBER, fontSize: 9, letterSpacing: 0.5 },
   barChart: {
     height: 148,
     flexDirection: "row",
