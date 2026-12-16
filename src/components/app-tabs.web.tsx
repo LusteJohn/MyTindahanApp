@@ -7,10 +7,10 @@ import {
   TabListProps,
 } from 'expo-router/ui';
 import { Pressable, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
 
 import {
   createAdaptiveStyles,
-  MaxContentWidth,
   Spacing,
   StoreColors,
 } from '@/constants/theme';
@@ -18,6 +18,15 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
+
+const TAB_SYMBOLS = {
+  Home: { ios: 'house.fill', android: 'home', web: 'home' },
+  Products: { ios: 'shippingbox.fill', android: 'inventory_2', web: 'inventory_2' },
+  Customers: { ios: 'person.2.fill', android: 'group', web: 'group' },
+  Utang: { ios: 'creditcard.fill', android: 'receipt_long', web: 'receipt_long' },
+  Manage: { ios: 'square.grid.2x2.fill', android: 'dashboard', web: 'dashboard' },
+  Explore: { ios: 'safari.fill', android: 'explore', web: 'explore' },
+} as const;
 
 export default function AppTabs() {
   useColorScheme();
@@ -54,6 +63,8 @@ export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps
   useColorScheme();
   const { ref, ...pressableProps } = props;
   void ref;
+  const iconName = TAB_SYMBOLS[String(children) as keyof typeof TAB_SYMBOLS];
+  const color = isFocused ? StoreColors.primary : StoreColors.muted;
 
   return (
     <Pressable
@@ -63,9 +74,15 @@ export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps
         isFocused && styles.tabButtonSelected,
         pressed && styles.pressed,
       ]}>
+      <SymbolView name={iconName} size={20} tintColor={color} />
       <ThemedText
         type="small"
-        style={{ color: isFocused ? StoreColors.primary : StoreColors.muted }}>
+        numberOfLines={1}
+        style={{
+          color,
+          fontSize: 10,
+          fontWeight: isFocused ? '700' : '600',
+        }}>
         {children}
       </ThemedText>
     </Pressable>
@@ -76,8 +93,6 @@ export function CustomTabList(props: TabListProps) {
   return (
     <View {...props} style={styles.tabListContainer}>
       <ThemedView type="backgroundElement" style={styles.innerContainer}>
-        <ThemedText type="smallBold" style={styles.brandText}>MyTindahan</ThemedText>
-
         {props.children}
       </ThemedView>
     </View>
@@ -87,21 +102,24 @@ export function CustomTabList(props: TabListProps) {
 const styles = createAdaptiveStyles({
   tabListContainer: {
     position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
     width: '100%',
-    padding: Spacing.three,
-    justifyContent: 'center',
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.two,
     alignItems: 'center',
-    flexDirection: 'row',
   },
   innerContainer: {
+    width: '100%',
+    maxWidth: 600,
     paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: 28,
+    paddingHorizontal: Spacing.two,
+    borderRadius: 24,
     flexDirection: 'row',
     alignItems: 'center',
-    flexGrow: 1,
-    gap: Spacing.two,
-    maxWidth: MaxContentWidth,
+    justifyContent: 'space-between',
+    gap: Spacing.one,
     backgroundColor: StoreColors.surface,
     borderWidth: 1,
     borderColor: StoreColors.outline,
@@ -111,18 +129,19 @@ const styles = createAdaptiveStyles({
     shadowOffset: { width: 0, height: 3 },
     elevation: 3,
   },
-  brandText: {
-    marginRight: 'auto',
-    color: StoreColors.primary,
-  },
   pressed: {
     opacity: 0.7,
   },
   tabButton: {
-    minHeight: 40,
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.two,
-    borderRadius: 20,
+    flex: 1,
+    minWidth: 0,
+    minHeight: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    paddingVertical: Spacing.one,
+    paddingHorizontal: 2,
+    borderRadius: 16,
   },
   tabButtonSelected: { backgroundColor: StoreColors.goldSoft },
 });
