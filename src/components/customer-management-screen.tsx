@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ReactElement,
+} from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -164,6 +169,83 @@ export function CustomerManagementScreen({
     load();
   };
 
+  const customerHero: ReactElement | undefined =
+    mode === "customers" && !loading && !error ? (
+      <View style={styles.customerHero}>
+        <View style={styles.customerHeroCopy}>
+          <ThemedText type="smallBold" style={styles.customerHeroKicker}>
+            YOUR NEIGHBORS
+          </ThemedText>
+          <ThemedText type="smallBold" style={styles.customerHeroTitle}>
+            Your customer book
+          </ThemedText>
+          <ThemedText type="small" style={styles.customerHeroText}>
+            Keep familiar faces and credit details together.
+          </ThemedText>
+          <View style={styles.customerHeroStats}>
+            <View style={styles.customerHeroStat}>
+              <ThemedText
+                type="smallBold"
+                style={styles.customerHeroStatValue}>
+                {customers.length}
+              </ThemedText>
+              <ThemedText style={styles.customerHeroStatLabel}>
+                customers
+              </ThemedText>
+            </View>
+            <View style={styles.customerHeroStat}>
+              <ThemedText
+                type="smallBold"
+                style={styles.customerHeroStatValue}>
+                {groups.length}
+              </ThemedText>
+              <ThemedText style={styles.customerHeroStatLabel}>
+                groups
+              </ThemedText>
+            </View>
+          </View>
+        </View>
+        <Image
+          source={require("@/assets/images/customer-hero.webp")}
+          accessibilityLabel="Customer shopping at a neighborhood store"
+          resizeMode="contain"
+          style={styles.customerHeroImage}
+        />
+      </View>
+    ) : undefined;
+  const customerHeader: ReactElement | undefined =
+    mode === "customers" ? (
+      <>
+        {customerHero}
+        <View style={styles.searchWrap}>
+          <View style={styles.searchBox}>
+            <ThemedText style={styles.searchIcon}>⌕</ThemedText>
+            <TextInput
+              style={styles.searchInput}
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search customers"
+              placeholderTextColor={MUTED}
+              returnKeyType="search"
+            />
+          </View>
+        </View>
+
+        <View style={styles.pillRow}>
+          <PillButton
+            label="Customers"
+            active={tab === "customers"}
+            onPress={() => setTab("customers")}
+          />
+          <PillButton
+            label="Groups"
+            active={tab === "groups"}
+            onPress={() => setTab("groups")}
+          />
+        </View>
+      </>
+    ) : undefined;
+
   return (
     <View style={styles.container}>
       <StoreHeader
@@ -183,94 +265,22 @@ export function CustomerManagementScreen({
       />
 
       <View style={styles.body}>
-        {mode === "customers" ? (
-          <>
-            {!loading && !error ? (
-              <View style={styles.customerHero}>
-                <View style={styles.customerHeroCopy}>
-                  <ThemedText
-                    type="smallBold"
-                    style={styles.customerHeroKicker}>
-                    YOUR NEIGHBORS
-                  </ThemedText>
-                  <ThemedText
-                    type="smallBold"
-                    style={styles.customerHeroTitle}>
-                    Your customer book
-                  </ThemedText>
-                  <ThemedText type="small" style={styles.customerHeroText}>
-                    Keep familiar faces and credit details together.
-                  </ThemedText>
-                  <View style={styles.customerHeroStats}>
-                    <View style={styles.customerHeroStat}>
-                      <ThemedText
-                        type="smallBold"
-                        style={styles.customerHeroStatValue}>
-                        {customers.length}
-                      </ThemedText>
-                      <ThemedText style={styles.customerHeroStatLabel}>
-                        customers
-                      </ThemedText>
-                    </View>
-                    <View style={styles.customerHeroStat}>
-                      <ThemedText
-                        type="smallBold"
-                        style={styles.customerHeroStatValue}>
-                        {groups.length}
-                      </ThemedText>
-                      <ThemedText style={styles.customerHeroStatLabel}>
-                        groups
-                      </ThemedText>
-                    </View>
-                  </View>
-                </View>
-                <Image
-                  source={require("@/assets/images/customer-hero.webp")}
-                  accessibilityLabel="Customer shopping at a neighborhood store"
-                  resizeMode="contain"
-                  style={styles.customerHeroImage}
-                />
-              </View>
-            ) : null}
-            <View style={styles.searchWrap}>
-              <View style={styles.searchBox}>
-                <ThemedText style={styles.searchIcon}>⌕</ThemedText>
-                <TextInput
-                  style={styles.searchInput}
-                  value={search}
-                  onChangeText={setSearch}
-                  placeholder="Search customers"
-                  placeholderTextColor={MUTED}
-                  returnKeyType="search"
-                />
-              </View>
-            </View>
-
-            <View style={styles.pillRow}>
-              <PillButton
-                label="Customers"
-                active={tab === "customers"}
-                onPress={() => setTab("customers")}
-              />
-              <PillButton
-                label="Groups"
-                active={tab === "groups"}
-                onPress={() => setTab("groups")}
-              />
-            </View>
-          </>
-        ) : null}
-
         {loading ? (
-          <StoreSkeleton variant="list" />
+          <View style={styles.flex}>
+            {customerHeader}
+            <StoreSkeleton variant="list" />
+          </View>
         ) : error ? (
-          <View style={styles.center}>
-            <ThemedText type="small" style={styles.errorText}>
-              {error}
-            </ThemedText>
-            <Pressable onPress={load} style={styles.retryButton}>
-              <ThemedText type="linkPrimary">Retry</ThemedText>
-            </Pressable>
+          <View style={styles.flex}>
+            {customerHeader}
+            <View style={styles.center}>
+              <ThemedText type="small" style={styles.errorText}>
+                {error}
+              </ThemedText>
+              <Pressable onPress={load} style={styles.retryButton}>
+                <ThemedText type="linkPrimary">Retry</ThemedText>
+              </Pressable>
+            </View>
           </View>
         ) : (
           <View style={styles.flex}>
@@ -300,6 +310,7 @@ export function CustomerManagementScreen({
                 data={filteredCustomers}
                 keyExtractor={(item) => String(item.id)}
                 contentContainerStyle={styles.listContent}
+                ListHeaderComponent={customerHeader}
                 refreshing={refreshing}
                 onRefresh={reload}
                 ItemSeparatorComponent={() => <View style={styles.divider} />}
@@ -326,6 +337,7 @@ export function CustomerManagementScreen({
               <GroupsTab
                 groups={groups}
                 customers={customers}
+                listHeader={customerHeader}
                 refreshing={refreshing}
                 onRefresh={reload}
                 onAdd={() => {
@@ -535,6 +547,7 @@ function CustomerRow({
 function GroupsTab({
   groups,
   customers,
+  listHeader,
   refreshing,
   onRefresh,
   onAdd,
@@ -543,6 +556,7 @@ function GroupsTab({
 }: {
   groups: CustomerGroup[];
   customers: Customer[];
+  listHeader: ReactElement | undefined;
   refreshing: boolean;
   onRefresh: () => void;
   onAdd: () => void;
@@ -632,16 +646,6 @@ function GroupsTab({
     }
   }
 
-  if (groups.length === 0) {
-    return (
-      <View style={styles.center}>
-        <ThemedText type="small" style={{ color: MUTED }}>
-          No groups yet. Tap + to create one.
-        </ThemedText>
-      </View>
-    );
-  }
-
   const selectedGroup = groups.find((group) => group.id === activeGroupId);
   const availableCustomers =
     activeGroupId === null
@@ -661,6 +665,14 @@ function GroupsTab({
         data={groups}
         keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.listContent}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={
+          <View style={styles.center}>
+            <ThemedText type="small" style={{ color: MUTED }}>
+              No groups yet. Tap + to create one.
+            </ThemedText>
+          </View>
+        }
         refreshing={refreshing}
         onRefresh={onRefresh}
         ItemSeparatorComponent={() => <View style={styles.divider} />}

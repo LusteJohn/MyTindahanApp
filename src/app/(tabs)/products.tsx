@@ -212,50 +212,31 @@ export default function ProductsScreen() {
           </View>
         </View>
 
-        <View style={styles.promoCard}>
-          <View style={styles.promoCopy}>
-            <ThemedText type="smallBold" style={styles.promoKicker}>
-              A LITTLE FRESHNESS
-            </ThemedText>
-            <ThemedText type="smallBold" style={styles.promoTitle}>
-              Your shelves,{ "\n" }ready for today.
-            </ThemedText>
-            <ThemedText type="small" style={styles.promoSubtitle}>
-              {products.length} products in your store
-            </ThemedText>
-          </View>
-          <Image
-            source={require("@/assets/images/product.png")}
-            accessibilityLabel="Store products"
-            resizeMode="contain"
-            style={styles.promoImage}
-          />
-        </View>
-
-        <View style={styles.pillRow}>
-          <PillButton
-            label={`Products  ${products.length}`}
-            active={tab === "products"}
-            onPress={() => setTab("products")}
-          />
-          <PillButton
-            label="Stock history"
-            active={tab === "movements"}
-            onPress={() => setTab("movements")}
-          />
-        </View>
-
         {loading ? (
-          <StoreSkeleton variant="product-grid" />
+          <>
+            <ProductTabs
+              productCount={products.length}
+              tab={tab}
+              onChange={setTab}
+            />
+            <StoreSkeleton variant="product-grid" />
+          </>
         ) : error ? (
-          <View style={styles.center}>
-            <ThemedText type="small" style={styles.errorText}>
-              {error}
-            </ThemedText>
-            <Pressable onPress={load} style={styles.retryButton}>
-              <ThemedText type="linkPrimary">Retry</ThemedText>
-            </Pressable>
-          </View>
+          <>
+            <ProductTabs
+              productCount={products.length}
+              tab={tab}
+              onChange={setTab}
+            />
+            <View style={styles.center}>
+              <ThemedText type="small" style={styles.errorText}>
+                {error}
+              </ThemedText>
+              <Pressable onPress={load} style={styles.retryButton}>
+                <ThemedText type="linkPrimary">Retry</ThemedText>
+              </Pressable>
+            </View>
+          </>
         ) : (
           <View style={styles.flex}>
             {tab === "products" ? (
@@ -270,6 +251,9 @@ export default function ProductsScreen() {
                   load();
                 }}
                 refreshing={refreshing}
+                productCount={products.length}
+                tab={tab}
+                onTabChange={setTab}
                 onEdit={openEditForm}
                 onDelete={handleDelete}
                 onMovement={openMovement}
@@ -282,6 +266,9 @@ export default function ProductsScreen() {
                   load();
                 }}
                 refreshing={refreshing}
+                productCount={products.length}
+                tab={tab}
+                onTabChange={setTab}
               />
             )}
             {refreshing ? (
@@ -370,6 +357,9 @@ function ProductsList({
   products,
   onRefresh,
   refreshing,
+  productCount,
+  tab,
+  onTabChange,
   onEdit,
   onDelete,
   onMovement,
@@ -377,20 +367,13 @@ function ProductsList({
   products: Product[];
   onRefresh: () => void;
   refreshing: boolean;
+  productCount: number;
+  tab: Tab;
+  onTabChange: (tab: Tab) => void;
   onEdit: (p: Product) => void;
   onDelete: (p: Product) => void;
   onMovement: (p: Product) => void;
 }) {
-  if (products.length === 0) {
-    return (
-      <View style={styles.center}>
-        <ThemedText type="small" style={{ color: MUTED }}>
-          No products yet. Tap the + button to add one.
-        </ThemedText>
-      </View>
-    );
-  }
-
   return (
     <FlatList
       data={products}
@@ -409,12 +392,76 @@ function ProductsList({
         />
       )}
       ListHeaderComponent={
-        <ThemedText type="smallBold" style={styles.sectionTitle}>
-          On your shelves
-        </ThemedText>
+        <>
+          <ProductHero productCount={productCount} />
+          <ProductTabs
+            productCount={productCount}
+            tab={tab}
+            onChange={onTabChange}
+          />
+          <ThemedText type="smallBold" style={styles.sectionTitle}>
+            On your shelves
+          </ThemedText>
+        </>
+      }
+      ListEmptyComponent={
+        <View style={styles.center}>
+          <ThemedText type="small" style={{ color: MUTED }}>
+            No products yet. Tap the + button to add one.
+          </ThemedText>
+        </View>
       }
       ListFooterComponent={<View style={{ height: BottomTabInset + 100 }} />}
     />
+  );
+}
+
+function ProductHero({ productCount }: { productCount: number }) {
+  return (
+    <View style={styles.promoCard}>
+      <View style={styles.promoCopy}>
+        <ThemedText type="smallBold" style={styles.promoKicker}>
+          A LITTLE FRESHNESS
+        </ThemedText>
+        <ThemedText type="smallBold" style={styles.promoTitle}>
+          Your shelves,{ "\n" }ready for today.
+        </ThemedText>
+        <ThemedText type="small" style={styles.promoSubtitle}>
+          {productCount} products in your store
+        </ThemedText>
+      </View>
+      <Image
+        source={require("@/assets/images/product.png")}
+        accessibilityLabel="Store products"
+        resizeMode="contain"
+        style={styles.promoImage}
+      />
+    </View>
+  );
+}
+
+function ProductTabs({
+  productCount,
+  tab,
+  onChange,
+}: {
+  productCount: number;
+  tab: Tab;
+  onChange: (tab: Tab) => void;
+}) {
+  return (
+    <View style={styles.pillRow}>
+      <PillButton
+        label={`Products  ${productCount}`}
+        active={tab === "products"}
+        onPress={() => onChange("products")}
+      />
+      <PillButton
+        label="Stock history"
+        active={tab === "movements"}
+        onPress={() => onChange("movements")}
+      />
+    </View>
   );
 }
 
@@ -520,10 +567,16 @@ function MovementsList({
   products,
   onRefresh,
   refreshing,
+  productCount,
+  tab,
+  onTabChange,
 }: {
   products: Product[];
   onRefresh: () => void;
   refreshing: boolean;
+  productCount: number;
+  tab: Tab;
+  onTabChange: (tab: Tab) => void;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
@@ -542,69 +595,71 @@ function MovementsList({
     }, [selected, loadMovements]),
   );
 
+  const visibleMovements = selected == null || loading ? [] : movements;
   return (
-    <View style={styles.flex}>
-      <View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chips}
-        >
-          {products.map((p) => (
-            <Pressable
-              key={p.id}
-              onPress={() => {
-                setSelected(p.id);
-                loadMovements(p.id);
-              }}
-              style={[styles.chip, selected === p.id && styles.chipActive]}
-            >
-              <ThemedText
-                type="small"
-                style={{
-                  color: selected === p.id ? "#FFFFFF" : MUTED,
-                  fontWeight: "600",
+    <FlatList
+      data={visibleMovements}
+      keyExtractor={(item) => String(item.id)}
+      contentContainerStyle={styles.listContent}
+      refreshing={refreshing}
+      onRefresh={() => {
+        onRefresh();
+        if (selected != null) loadMovements(selected);
+      }}
+      ItemSeparatorComponent={() => <View style={styles.divider} />}
+      renderItem={({ item }) => <MovementRow movement={item} />}
+      ListHeaderComponent={
+        <>
+          <ProductHero productCount={productCount} />
+          <ProductTabs
+            productCount={productCount}
+            tab={tab}
+            onChange={onTabChange}
+          />
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chips}
+          >
+            {products.map((p) => (
+              <Pressable
+                key={p.id}
+                onPress={() => {
+                  setSelected(p.id);
+                  loadMovements(p.id);
                 }}
+                style={[styles.chip, selected === p.id && styles.chipActive]}
               >
-                {p.product_name}
-              </ThemedText>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-
-      {selected == null ? (
+                <ThemedText
+                  type="small"
+                  style={{
+                    color: selected === p.id ? "#FFFFFF" : MUTED,
+                    fontWeight: "600",
+                  }}
+                  translate={false}
+                >
+                  {p.product_name}
+                </ThemedText>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </>
+      }
+      ListEmptyComponent={
         <View style={styles.center}>
-          <ThemedText type="small" style={{ color: MUTED }}>
-            Select a product to see its stock movements.
-          </ThemedText>
+          {selected != null && loading ? (
+            <ActivityIndicator color={BRAND_PURPLE} />
+          ) : (
+            <ThemedText type="small" style={{ color: MUTED }}>
+              {selected == null
+                ? "Select a product to see its stock movements."
+                : "No movements recorded for this product."}
+            </ThemedText>
+          )}
         </View>
-      ) : loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={BRAND_PURPLE} />
-        </View>
-      ) : movements.length === 0 ? (
-        <View style={styles.center}>
-          <ThemedText type="small" style={{ color: MUTED }}>
-            No movements recorded for this product.
-          </ThemedText>
-        </View>
-      ) : (
-        <FlatList
-          data={movements}
-          keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={styles.listContent}
-          refreshing={refreshing}
-          onRefresh={() => {
-            onRefresh();
-            loadMovements(selected);
-          }}
-          ItemSeparatorComponent={() => <View style={styles.divider} />}
-          renderItem={({ item }) => <MovementRow movement={item} />}
-          ListFooterComponent={<View style={{ height: BottomTabInset }} />}
-        />
-      )}
-    </View>
+      }
+      ListFooterComponent={<View style={{ height: BottomTabInset }} />}
+    />
   );
 }
 
