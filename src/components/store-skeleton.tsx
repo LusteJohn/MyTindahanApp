@@ -5,6 +5,10 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import {
+  translateText,
+  useAppLanguage,
+} from "@/components/app-language-provider";
 import { createAdaptiveStyles, StoreColors } from "@/constants/theme";
 
 type StoreSkeletonVariant = "dashboard" | "list" | "product-grid" | "records";
@@ -102,13 +106,14 @@ export function StoreSkeleton({
 }: {
   variant: StoreSkeletonVariant;
 }) {
+  const { language } = useAppLanguage();
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
       accessibilityRole="progressbar"
-      accessibilityLabel="Loading content"
+      accessibilityLabel={translateText("Loading content", language)}
     >
       {variant === "product-grid" ? <ProductGridSkeleton /> : null}
       {variant === "list" ? <ListSkeleton /> : null}

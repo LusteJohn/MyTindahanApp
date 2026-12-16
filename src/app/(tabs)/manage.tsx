@@ -1,14 +1,14 @@
 import { useCallback, useState } from "react";
 import {
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
+import { LocalizedTextInput as TextInput } from "@/components/localized-text-input";
+import { useAppAlert } from "@/components/app-language-provider";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { useColorScheme } from "@/hooks/use-color-scheme";
@@ -127,6 +127,7 @@ const emptyValues: Record<FormSection, Values> = {
 };
 
 export default function ManageScreen() {
+  const showAlert = useAppAlert();
   useColorScheme();
   const [section, setSection] = useState<Section>("categories");
   const [categories, setCategories] = useState<Category[]>([]);
@@ -353,10 +354,10 @@ export default function ManageScreen() {
       users.filter((user) => user.role === "owner").length <= 1 &&
       users.find((user) => user.id === id)?.role === "owner"
     ) {
-      Alert.alert("Cannot delete owner", "At least one owner account must remain.");
+      showAlert("Cannot delete owner", "At least one owner account must remain.");
       return;
     }
-    Alert.alert(`Delete ${label}?`, "This action cannot be undone.", [
+    showAlert(`Delete ${label}?`, "This action cannot be undone.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Delete",
@@ -370,7 +371,7 @@ export default function ManageScreen() {
                 : target === "orders"
                   ? await routes.purchaseOrders.remove(id)
                   : await routes.users.remove(id);
-          if (!result.ok) Alert.alert("Could not delete", result.error);
+          if (!result.ok) showAlert("Could not delete", result.error);
           else load();
         },
       },
@@ -389,7 +390,7 @@ export default function ManageScreen() {
     const quantity = Number(itemQuantity);
     const cost = Number(itemCost);
     if (itemOrderId == null || selectedProductId == null || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(cost) || cost < 0) {
-      Alert.alert("Check item details", "Choose a product and enter a valid quantity and cost.");
+      showAlert("Check item details", "Choose a product and enter a valid quantity and cost.");
       return;
     }
     const result = await routes.purchaseOrderItems.create({
@@ -399,13 +400,13 @@ export default function ManageScreen() {
       cost_price: cost,
     });
     if (!result.ok) {
-      Alert.alert("Could not add item", result.error);
+      showAlert("Could not add item", result.error);
       return;
     }
     setItemOrderId(null);
     const totalResult = await recalculateOrderTotal(itemOrderId);
     if (!totalResult.ok) {
-      Alert.alert("Item added, total not updated", totalResult.error);
+      showAlert("Item added, total not updated", totalResult.error);
     }
     load();
   }
@@ -427,18 +428,18 @@ export default function ManageScreen() {
   }
 
   async function removeOrderItem(item: PurchaseOrderItem) {
-    Alert.alert("Remove order item?", "The purchase order item will be deleted.", [
+    showAlert("Remove order item?", "The purchase order item will be deleted.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
         style: "destructive",
         onPress: async () => {
           const result = await routes.purchaseOrderItems.remove(item.id);
-          if (!result.ok) Alert.alert("Could not remove item", result.error);
+          if (!result.ok) showAlert("Could not remove item", result.error);
           else {
             const totalResult = await recalculateOrderTotal(item.purchase_order_id);
             if (!totalResult.ok) {
-              Alert.alert("Item removed, total not updated", totalResult.error);
+              showAlert("Item removed, total not updated", totalResult.error);
             }
             load();
           }
@@ -641,7 +642,7 @@ export default function ManageScreen() {
                       <Pressable onPress={() => setExpandedOrderId(expanded ? null : order.id)}>
                         <View style={styles.rowTop}>
                           <View style={styles.rowMain}>
-                            <ThemedText type="smallBold" style={styles.rowTitle}>{order.order_number}</ThemedText>
+                            <ThemedText type="smallBold" style={styles.rowTitle} translate={false}>{order.order_number}</ThemedText>
                             <ThemedText type="small" style={styles.rowSubtitle}>
                               {supplier?.supplier_name ?? "No supplier"} · {order.order_date.slice(0, 10)}
                             </ThemedText>
@@ -693,7 +694,7 @@ export default function ManageScreen() {
                     <View key={sale.id} style={styles.recordRow}>
                       <View style={styles.rowTop}>
                         <View style={styles.rowMain}>
-                          <ThemedText type="smallBold" style={styles.rowTitle}>{sale.transaction_number}</ThemedText>
+                          <ThemedText type="smallBold" style={styles.rowTitle} translate={false}>{sale.transaction_number}</ThemedText>
                           <ThemedText type="small" style={styles.rowSubtitle}>
                             {sale.transaction_date.slice(0, 10)} · {sale.sale_type} · {items.length} items
                           </ThemedText>
@@ -962,8 +963,14 @@ function RecordRow({
     <View style={styles.recordRow}>
       <View style={styles.rowTop}>
         <View style={styles.rowMain}>
-          <ThemedText type="smallBold" style={styles.rowTitle}>{title}</ThemedText>
-          <ThemedText type="small" style={styles.rowSubtitle} numberOfLines={2}>{subtitle}</ThemedText>
+          <ThemedText type="smallBold" style={styles.rowTitle} translate={false}>{title}</ThemedText>
+          <ThemedText
+            type="small"
+            style={styles.rowSubtitle}
+            numberOfLines={2}
+            translate={subtitle === "No description" || subtitle === "No contact details"}>
+            {subtitle}
+          </ThemedText>
         </View>
         <ThemedText type="smallBold" style={styles.statusBadge}>{badge}</ThemedText>
       </View>

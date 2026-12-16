@@ -1,15 +1,32 @@
+import { Children } from 'react';
 import { Platform, StyleSheet, Text, type TextProps } from 'react-native';
 
 import { Fonts, StoreColors, ThemeColor } from '@/constants/theme';
+import { useAppLanguage, translateText } from '@/components/app-language-provider';
 import { useTheme } from '@/hooks/use-theme';
 
 export type ThemedTextProps = TextProps & {
   type?: 'default' | 'title' | 'small' | 'smallBold' | 'subtitle' | 'link' | 'linkPrimary' | 'code';
   themeColor?: ThemeColor;
+  translate?: boolean;
 };
 
-export function ThemedText({ style, type = 'default', themeColor, ...rest }: ThemedTextProps) {
+export function ThemedText({
+  style,
+  type = 'default',
+  themeColor,
+  translate = true,
+  children,
+  accessibilityLabel,
+  ...rest
+}: ThemedTextProps) {
   const theme = useTheme();
+  const { language } = useAppLanguage();
+  const translatedChildren = translate
+    ? Children.map(children, (child) =>
+        typeof child === 'string' ? translateText(child, language) : child,
+      )
+    : children;
 
   return (
     <Text
@@ -20,7 +37,13 @@ export function ThemedText({ style, type = 'default', themeColor, ...rest }: The
         style,
       ]}
       {...rest}
-    />
+      accessibilityLabel={
+        accessibilityLabel
+          ? translateText(accessibilityLabel, language)
+          : accessibilityLabel
+      }>
+      {translatedChildren}
+    </Text>
   );
 }
 

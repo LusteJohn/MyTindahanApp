@@ -1,12 +1,18 @@
 import { useCallback, useState } from "react";
 import {
-  Image,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import {
+  LocalizedImage as Image,
+  LocalizedPressable as Pressable,
+} from "@/components/localized-controls";
+import {
+  translateText,
+  useAppLanguage,
+} from "@/components/app-language-provider";
 import { useFocusEffect } from "expo-router";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 
@@ -66,6 +72,7 @@ subscribeToTheme(() => {
 });
 
 export default function HomeScreen() {
+  const { language } = useAppLanguage();
   useColorScheme();
   const [products, setProducts] = useState<Product[]>([]);
   const [inventory, setInventory] = useState<Inventory[]>([]);
@@ -134,6 +141,8 @@ export default function HomeScreen() {
   const { weeklySales, popularProducts } = buildWeeklySalesReport(
     sales,
     saleItems,
+    new Date(),
+    language,
   );
   const maxWeeklySales = Math.max(
     0,
@@ -199,7 +208,10 @@ export default function HomeScreen() {
                 source={require("@/assets/images/home_image.jpeg")}
                 style={styles.heroImage}
                 resizeMode="cover"
-                accessibilityLabel="Illustration of a neighborhood sari-sari store"
+                accessibilityLabel={translateText(
+                  "Illustration of a neighborhood sari-sari store",
+                  language,
+                )}
               />
             </View>
 
@@ -256,12 +268,12 @@ export default function HomeScreen() {
               <View
                 accessible
                 accessibilityRole="image"
-                accessibilityLabel={`Daily sales for the last seven days: ${weeklySales
+                accessibilityLabel={translateText(`Daily sales for the last seven days: ${weeklySales
                   .map(
                     ({ day, sales: total }) =>
                       `${day}, ${formatCompactPesos(total)}`,
                   )
-                  .join(", ")}`}>
+                  .join(", ")}`, language)}>
                 <View style={styles.barChart}>
                   {weeklySales.map(({ day, sales: total }, index) => {
                     const colors = [BRAND_PURPLE, AMBER, GREEN, RED];
@@ -316,9 +328,9 @@ export default function HomeScreen() {
               <View
                 accessible
                 accessibilityRole="image"
-                accessibilityLabel={`Top products by units sold: ${popularProducts
+                accessibilityLabel={translateText(`Top products by units sold: ${popularProducts
                   .map(({ name, units }) => `${name}, ${formatUnits(units)} units`)
-                  .join(", ")}`}>
+                  .join(", ")}`, language)}>
                 {popularProducts.length === 0 ? (
                   <ThemedText type="small" style={styles.chartFootnote}>
                     No product sales recorded in the last 7 days.
@@ -380,7 +392,10 @@ export default function HomeScreen() {
                       </ThemedText>
                     </View>
                     <View style={styles.restockMiddle}>
-                      <ThemedText type="smallBold" style={styles.productName}>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.productName}
+                        translate={false}>
                         {product.product_name}
                       </ThemedText>
                       <ThemedText type="small" style={styles.muted}>
@@ -444,6 +459,7 @@ function buildWeeklySalesReport(
   sales: Sale[],
   saleItems: SaleItem[],
   now = new Date(),
+  language: "en" | "tl" = "en",
 ) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const days = Array.from({ length: 7 }, (_, index) => {
@@ -451,7 +467,9 @@ function buildWeeklySalesReport(
     date.setDate(today.getDate() - (6 - index));
     return {
       date: formatLocalDateKey(date),
-      day: date.toLocaleDateString("en-PH", { weekday: "short" }),
+      day: date.toLocaleDateString(language === "tl" ? "tl-PH" : "en-PH", {
+        weekday: "short",
+      }),
     };
   });
   const salesByDate = new Map<string, number>();
