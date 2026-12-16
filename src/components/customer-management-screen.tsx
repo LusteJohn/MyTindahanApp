@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
-  Image,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
+import {
+  LocalizedImage as Image,
+  LocalizedPressable as Pressable,
+} from "@/components/localized-controls";
+import { LocalizedTextInput as TextInput } from "@/components/localized-text-input";
+import {
+  translateText,
+  useAppAlert,
+  useAppLanguage,
+} from "@/components/app-language-provider";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
 
@@ -98,6 +104,7 @@ export function CustomerManagementScreen({
 }: {
   mode: CustomerManagementMode;
 }) {
+  const showAlert = useAppAlert();
   useColorScheme();
   const [tab, setTab] = useState<Tab>(
     mode === "utang" ? "utang" : "customers",
@@ -411,7 +418,7 @@ export function CustomerManagementScreen({
   );
 
   function confirmDeleteCustomer(customer: Customer) {
-    Alert.alert(
+    showAlert(
       "Delete customer",
       `Delete "${customer.first_name} ${customer.last_name}"?`,
       [
@@ -421,7 +428,7 @@ export function CustomerManagementScreen({
           style: "destructive",
           onPress: async () => {
             const res = await routes.customers.remove(customer.id);
-            if (!res.ok) Alert.alert("Error", res.error);
+            if (!res.ok) showAlert("Error", res.error);
             else load();
           },
         },
@@ -430,7 +437,7 @@ export function CustomerManagementScreen({
   }
 
   function confirmDeleteGroup(group: CustomerGroup) {
-    Alert.alert(
+    showAlert(
       "Delete group",
       `Delete "${group.group_name}" and all its members?`,
       [
@@ -440,7 +447,7 @@ export function CustomerManagementScreen({
           style: "destructive",
           onPress: async () => {
             const res = await routes.customerGroups.remove(group.id);
-            if (!res.ok) Alert.alert("Error", res.error);
+            if (!res.ok) showAlert("Error", res.error);
             else load();
           },
         },
@@ -503,10 +510,14 @@ function CustomerRow({
         )}
       </View>
       <View style={styles.rowMiddle}>
-        <ThemedText type="smallBold" style={styles.productName} numberOfLines={1}>
+        <ThemedText
+          type="smallBold"
+          style={styles.productName}
+          numberOfLines={1}
+          translate={false}>
           {customer.first_name} {customer.last_name}
         </ThemedText>
-        <ThemedText type="small" style={{ color: MUTED }}>
+        <ThemedText type="small" style={{ color: MUTED }} translate={false}>
           {customer.customer_code}
           {customer.contact_number ? `  ·  ${customer.contact_number}` : ""}
         </ThemedText>
@@ -538,6 +549,7 @@ function GroupsTab({
   onEdit: (g: CustomerGroup) => void;
   onDelete: (g: CustomerGroup) => void;
 }) {
+  const showAlert = useAppAlert();
   const [activeGroupId, setActiveGroupId] = useState<number | null>(null);
   const [members, setMembers] = useState<Record<number, CustomerGroupMember[]>>(
     {},
@@ -578,7 +590,7 @@ function GroupsTab({
         customer_id: selectedCustomer,
       });
       if (!res.ok) {
-        Alert.alert("Error", res.error);
+        showAlert("Error", res.error);
         return;
       }
       const refreshed = await routes.customerGroupMembers.listByGroup(groupId);
@@ -611,7 +623,7 @@ function GroupsTab({
       customerId,
     );
     if (!res.ok) {
-      Alert.alert("Error", res.error);
+      showAlert("Error", res.error);
       return;
     }
     const refreshed = await routes.customerGroupMembers.listByGroup(groupId);
@@ -664,10 +676,14 @@ function GroupsTab({
                 </ThemedText>
               </View>
               <View style={styles.rowMiddle}>
-                <ThemedText type="smallBold" style={styles.productName}>
+                <ThemedText type="smallBold" style={styles.productName} translate={false}>
                   {item.group_name}
                 </ThemedText>
-                <ThemedText type="small" style={{ color: MUTED }} numberOfLines={1}>
+                <ThemedText
+                  type="small"
+                  style={{ color: MUTED }}
+                  numberOfLines={1}
+                  translate={item.description == null}>
                   {item.description ?? "No description"}
                 </ThemedText>
               </View>
@@ -755,12 +771,13 @@ function GroupsTab({
                         ]}
                       >
                         <View style={styles.memberOptionCopy}>
-                          <ThemedText type="smallBold">
+                          <ThemedText type="smallBold" translate={false}>
                             {customer.first_name} {customer.last_name}
                           </ThemedText>
                           <ThemedText
                             type="small"
                             style={{ color: MUTED, fontSize: 11 }}
+                            translate={false}
                           >
                             {customer.customer_code}
                           </ThemedText>
@@ -805,7 +822,7 @@ function GroupsTab({
                         );
                         return (
                           <View key={member.id} style={styles.memberRow}>
-                            <ThemedText type="small" style={{ flex: 1 }}>
+                            <ThemedText type="small" style={{ flex: 1 }} translate={false}>
                               {customer
                                 ? `${customer.first_name} ${customer.last_name}`
                                 : `Customer #${member.customer_id}`}
@@ -953,6 +970,7 @@ function UtangTab({
   onPay: (customerId: number) => void;
   onDetails: (customerId: number) => void;
 }) {
+  const { language } = useAppLanguage();
   const totalOutstanding = debtAccounts.reduce(
     (total, account) => total + account.outstanding_centavos,
     0,
@@ -1079,14 +1097,19 @@ function UtangTab({
                   type="smallBold"
                   style={styles.productName}
                   numberOfLines={1}
+                  translate={false}
                 >
                   {customer.first_name} {customer.last_name}
                 </ThemedText>
                 <ThemedText type="small" style={{ color: MUTED }}>
-                  {item.obligation_count} debt record
-                  {item.obligation_count === 1 ? "" : "s"}
+                  {translateText(
+                    `${item.obligation_count} ${
+                      item.obligation_count === 1 ? "debt record" : "debt records"
+                    }`,
+                    language,
+                  )}
                   {item.last_obligation_date
-                    ? ` · Latest ${formatDate(item.last_obligation_date)}`
+                    ? ` · Latest ${formatDate(item.last_obligation_date, language)}`
                     : ""}
                 </ThemedText>
                 <ThemedText type="smallBold" style={{ color: INK }}>
@@ -1828,6 +1851,7 @@ function PaymentModal({
   onClose: () => void;
   onPaid: () => void;
 }) {
+  const { language } = useAppLanguage();
   const theme = useTheme();
   const [amount, setAmount] = useState("");
   const [remarks, setRemarks] = useState("");
@@ -1979,11 +2003,14 @@ function PaymentModal({
                               ]}>
                               <ThemedText
                                 type="smallBold"
-                                style={styles.productName}>
-                                {formatDate(obligation.obligation_date)} ·{" "}
+                                style={styles.productName}
+                                translate={false}>
+                                {formatDate(obligation.obligation_date, language)} ·{" "}
                                 {obligation.reference_number}
                               </ThemedText>
-                              <ThemedText type="small" style={{ color: MUTED }}>
+                              <ThemedText
+                                type="small"
+                                style={{ color: MUTED }}>
                                 Remaining{" "}
                                 {formatPesos(obligation.remaining_centavos)}
                               </ThemedText>
@@ -2039,7 +2066,7 @@ function PaymentModal({
                                   <ThemedText
                                     type="small"
                                     style={{ color: MUTED }}>
-                                    {formatDate(item.obligation_date)} ·{" "}
+                                    {formatDate(item.obligation_date, language)} ·{" "}
                                     {formatPesos(item.remaining_centavos)} left
                                   </ThemedText>
                                 </View>
@@ -2094,9 +2121,12 @@ function PaymentModal({
                     <View key={payment.id} style={styles.paymentHistoryRow}>
                       <View style={styles.rowMiddle}>
                         <ThemedText type="smallBold" style={styles.productName}>
-                          {formatDate(payment.payment_date)}
+                          {formatDate(payment.payment_date, language)}
                         </ThemedText>
-                        <ThemedText type="small" style={{ color: MUTED }}>
+                        <ThemedText
+                          type="small"
+                          style={{ color: MUTED }}
+                          translate={payment.allocation_summary == null && payment.remarks == null}>
                           {payment.allocation_summary ??
                             payment.remarks ??
                             "Payment received"}
@@ -2165,6 +2195,7 @@ function DebtDetailsModal({
   customer: Customer | null;
   onClose: () => void;
 }) {
+  const { language } = useAppLanguage();
   const [ledger, setLedger] = useState<DebtCustomerLedger | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -2254,7 +2285,7 @@ function DebtDetailsModal({
                           color: selected ? "#FFFFFF" : INK,
                           fontWeight: selected ? "700" : "500",
                         }}>
-                        {formatDate(date)}
+                        {formatDate(date, language)}
                       </ThemedText>
                     </Pressable>
                   );
@@ -2273,7 +2304,10 @@ function DebtDetailsModal({
                     {formatPesos(currentLedger.outstanding_centavos)}
                   </ThemedText>
                   {customer ? (
-                    <ThemedText type="small" style={{ color: MUTED }}>
+                    <ThemedText
+                      type="small"
+                      style={{ color: MUTED }}
+                      translate={false}>
                       {customer.first_name} {customer.last_name}
                       {customer.contact_number
                         ? ` · ${customer.contact_number}`
@@ -2286,7 +2320,9 @@ function DebtDetailsModal({
                   Utang records
                 </ThemedText>
                 {visibleObligations.length === 0 ? (
-                  <ThemedText type="small" style={{ color: MUTED }}>
+                  <ThemedText
+                    type="small"
+                    style={{ color: MUTED }}>
                     No utang records found for this day.
                   </ThemedText>
                 ) : (
@@ -2303,13 +2339,14 @@ function DebtDetailsModal({
                           <View style={styles.rowMiddle}>
                             <ThemedText
                               type="smallBold"
-                              style={styles.productName}>
+                              style={styles.productName}
+                              translate={false}>
                               {obligation.reference_number}
                             </ThemedText>
                             <ThemedText
                               type="small"
                               style={{ color: MUTED }}>
-                              {formatDate(obligation.obligation_date)} ·{" "}
+                              {formatDate(obligation.obligation_date, language)} ·{" "}
                               {obligation.debt_type}
                             </ThemedText>
                           </View>
@@ -2358,7 +2395,8 @@ function DebtDetailsModal({
                               <View style={styles.debtDetailItemCopy}>
                                 <ThemedText
                                   type="smallBold"
-                                  style={styles.productName}>
+                                  style={styles.productName}
+                                  translate={false}>
                                   {item.product_name}
                                 </ThemedText>
                                 <ThemedText
@@ -2384,7 +2422,9 @@ function DebtDetailsModal({
                         })}
 
                         <View style={styles.debtDetailBalance}>
-                          <ThemedText type="small" style={{ color: MUTED }}>
+                          <ThemedText
+                            type="small"
+                            style={{ color: MUTED }}>
                             Record balance
                           </ThemedText>
                           <ThemedText
@@ -2410,9 +2450,15 @@ function DebtDetailsModal({
                     <View key={payment.id} style={styles.paymentHistoryRow}>
                       <View style={styles.rowMiddle}>
                         <ThemedText type="smallBold" style={styles.productName}>
-                          {formatDate(payment.payment_date)}
+                          {formatDate(payment.payment_date, language)}
                         </ThemedText>
-                        <ThemedText type="small" style={{ color: MUTED }}>
+                        <ThemedText
+                          type="small"
+                          style={{ color: MUTED }}
+                          translate={
+                            payment.allocation_summary == null &&
+                            payment.remarks == null
+                          }>
                           {payment.allocation_summary ??
                             payment.remarks ??
                             "Payment received"}
@@ -2475,7 +2521,7 @@ function formatPesos(centavos: number): string {
   })}`;
 }
 
-function formatDate(value: string): string {
+function formatDate(value: string, language: "en" | "tl" = "en"): string {
   const dateKey = getDateKey(value);
   const dateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
   const date = dateParts
@@ -2486,7 +2532,7 @@ function formatDate(value: string): string {
       )
     : new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString("en-PH", {
+  return date.toLocaleDateString(language === "tl" ? "tl-PH" : "en-PH", {
     year: "numeric",
     month: "short",
     day: "numeric",

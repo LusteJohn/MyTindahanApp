@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Image } from "react-native";
+import { ActivityIndicator } from "react-native";
+import { LocalizedImage as Image } from "@/components/localized-controls";
 import { Redirect } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";

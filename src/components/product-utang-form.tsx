@@ -1,14 +1,17 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
+import {
+  LocalizedImage as Image,
+  LocalizedPressable as Pressable,
+} from "@/components/localized-controls";
+import { LocalizedTextInput as TextInput } from "@/components/localized-text-input";
+import { useAppLanguage } from "@/components/app-language-provider";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ThemedText } from "@/components/themed-text";
@@ -264,6 +267,7 @@ export function ProductUtangForm({
                 ]}>
                 <ThemedText
                   type="smallBold"
+                  translate={false}
                   style={{
                     color: debtType === type ? "#FFFFFF" : StoreColors.primary,
                   }}>
@@ -296,6 +300,7 @@ export function ProductUtangForm({
                         ]}>
                         <ThemedText
                           type="smallBold"
+                          translate={false}
                           style={{
                             color:
                               customerId === customer.id
@@ -340,6 +345,7 @@ export function ProductUtangForm({
                         ]}>
                         <ThemedText
                           type="smallBold"
+                          translate={false}
                           style={{
                             color:
                               groupId === group.id
@@ -430,7 +436,10 @@ export function ProductUtangForm({
                       </View>
                     )}
                     <View style={styles.productInfo}>
-                      <ThemedText type="smallBold" style={styles.productName}>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.productName}
+                        translate={false}>
                         {product.product_name}
                       </ThemedText>
                       <ThemedText type="small" style={styles.muted}>
@@ -498,7 +507,10 @@ export function ProductUtangForm({
                     ? "Responsible collector"
                     : "Customer"}
                 </ThemedText>
-                <ThemedText type="smallBold" style={styles.reviewCustomerName}>
+                <ThemedText
+                  type="smallBold"
+                  style={styles.reviewCustomerName}
+                  translate={false}>
                   {selectedCustomer
                     ? `${selectedCustomer.first_name} ${selectedCustomer.last_name}`
                     : "Select a customer"}
@@ -552,7 +564,8 @@ export function ProductUtangForm({
                       <View style={styles.reviewItemCopy}>
                         <ThemedText
                           type="smallBold"
-                          style={styles.productName}>
+                          style={styles.productName}
+                          translate={false}>
                           {product.product_name}
                         </ThemedText>
                         <ThemedText type="small" style={styles.muted}>
@@ -708,6 +721,7 @@ function UtangReceiptModal({
   receipt: UtangReceipt | null;
   onDone: () => void;
 }) {
+  const { language } = useAppLanguage();
   return (
     <Modal
       visible={receipt != null}
@@ -731,7 +745,7 @@ function UtangReceiptModal({
                   Utang recorded successfully
                 </ThemedText>
                 <ThemedText type="small" style={styles.muted}>
-                  {receipt?.date.toLocaleString("en-PH", {
+                  {receipt?.date.toLocaleString(language === "tl" ? "tl-PH" : "en-PH", {
                     dateStyle: "medium",
                     timeStyle: "short",
                   })}
@@ -795,7 +809,8 @@ function UtangReceiptModal({
                   <View style={styles.receiptItemCopy}>
                     <ThemedText
                       type="smallBold"
-                      style={styles.receiptItemName}>
+                      style={styles.receiptItemName}
+                      translate={false}>
                       {item.name}
                     </ThemedText>
                     <ThemedText type="small" style={styles.muted}>

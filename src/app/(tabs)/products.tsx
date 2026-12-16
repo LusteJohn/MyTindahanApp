@@ -3,16 +3,18 @@ import { useCallback, useState } from "react";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
-  Image,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
+import {
+  LocalizedImage as Image,
+  LocalizedPressable as Pressable,
+} from "@/components/localized-controls";
+import { LocalizedTextInput as TextInput } from "@/components/localized-text-input";
+import { useAppAlert } from "@/components/app-language-provider";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 
@@ -104,6 +106,7 @@ function ThemedText(
 }
 
 export default function ProductsScreen() {
+  const showAlert = useAppAlert();
   useColorScheme();
   const [tab, setTab] = useState<Tab>("products");
   const [search, setSearch] = useState("");
@@ -165,7 +168,7 @@ export default function ProductsScreen() {
   }
 
   async function handleDelete(product: Product) {
-    Alert.alert(
+    showAlert(
       "Delete product",
       `Delete "${product.product_name}"? This also removes its inventory and movement history.`,
       [
@@ -176,7 +179,7 @@ export default function ProductsScreen() {
           onPress: async () => {
             const result = await routes.products.remove(product.id);
             if (!result.ok) {
-              Alert.alert("Error", result.error);
+              showAlert("Error", result.error);
             } else {
               load();
             }
@@ -465,7 +468,10 @@ function ProductRow({
               <ThemedText style={styles.placeholderProduce}>
                 {productIllustration(product.product_name)}
               </ThemedText>
-              <ThemedText style={styles.placeholderName} numberOfLines={1}>
+              <ThemedText
+                style={styles.placeholderName}
+                numberOfLines={1}
+                translate={false}>
                 {product.product_name}
               </ThemedText>
             </View>
@@ -478,7 +484,11 @@ function ProductRow({
         </View>
 
         <View style={styles.cardInfo}>
-          <ThemedText type="smallBold" style={styles.productName} numberOfLines={1}>
+          <ThemedText
+            type="smallBold"
+            style={styles.productName}
+            numberOfLines={1}
+            translate={false}>
             {product.product_name}
           </ThemedText>
           <View style={styles.cardPriceRow}>
@@ -671,6 +681,7 @@ function ProductFormModal({
   onSaved: () => void;
   onDelete: (p: Product) => void;
 }) {
+  const showAlert = useAppAlert();
   const [name, setName] = useState("");
   const [barcode, setBarcode] = useState("");
   const [costPrice, setCostPrice] = useState("");
@@ -722,7 +733,7 @@ function ProductFormModal({
     const permission =
       await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert(
+      showAlert(
         "Permission required",
         "Permission to access your photos is required.",
       );
@@ -743,7 +754,7 @@ function ProductFormModal({
     setError(null);
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert(
+      showAlert(
         "Permission required",
         "Permission to access your camera is required.",
       );
@@ -761,7 +772,7 @@ function ProductFormModal({
   }
 
   function confirmRemoveImage() {
-    Alert.alert("Remove image", "Remove this product image?", [
+    showAlert("Remove image", "Remove this product image?", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",

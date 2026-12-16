@@ -9,6 +9,7 @@ import {
   StoreColors,
 } from '@/constants/theme';
 import { useAppAppearance } from '@/hooks/use-app-appearance';
+import { useAppLanguage } from '@/components/app-language-provider';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -41,6 +42,11 @@ const SHORTCUTS = [
 
 export default function ExploreScreen() {
   const { colorScheme, setColorScheme, error: appearanceError } = useAppAppearance();
+  const {
+    language,
+    setLanguage,
+    error: languageError,
+  } = useAppLanguage();
   const theme = useTheme();
   useColorScheme();
 
@@ -121,7 +127,9 @@ export default function ExploreScreen() {
           </View>
           <View
             accessibilityRole="radiogroup"
-            accessibilityLabel="App appearance">
+            accessibilityLabel={
+              language === 'tl' ? 'Hitsura ng app' : 'App appearance'
+            }>
             <View style={styles.appearanceOptions}>
               {(['light', 'dark'] as const).map((scheme) => {
                 const selected = colorScheme === scheme;
@@ -153,6 +161,52 @@ export default function ExploreScreen() {
           {appearanceError ? (
             <ThemedText type="small" style={styles.appearanceError}>
               Appearance setting error: {appearanceError}
+            </ThemedText>
+          ) : null}
+        </View>
+        <View style={styles.appearanceCard}>
+          <View style={styles.appearanceCopy}>
+            <ThemedText type="smallBold" style={styles.appearanceTitle}>
+              App language
+            </ThemedText>
+            <ThemedText type="small" style={styles.appearanceDescription}>
+              Choose the language used throughout the app.
+            </ThemedText>
+          </View>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={language === 'tl' ? 'Wika ng App' : 'App language'}>
+            <View style={styles.appearanceOptions}>
+              {(['en', 'tl'] as const).map((option) => {
+                const selected = language === option;
+                return (
+                  <Pressable
+                    key={option}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    onPress={() => void setLanguage(option)}
+                    style={[
+                      styles.appearanceOption,
+                      selected && {
+                        backgroundColor: theme.backgroundSelected,
+                        borderColor: StoreColors.primary,
+                      },
+                    ]}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{
+                        color: selected ? StoreColors.primary : theme.text,
+                      }}>
+                      {option === 'en' ? 'English' : 'Tagalog'}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          {languageError ? (
+            <ThemedText type="small" style={styles.appearanceError}>
+              Language setting error: {languageError}
             </ThemedText>
           ) : null}
         </View>
