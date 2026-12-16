@@ -49,6 +49,9 @@ export async function addCustomer(
 ): Promise<ControllerResult<number>> {
   if (!input.first_name?.trim()) return fail('First name is required');
   if (!input.last_name?.trim()) return fail('Last name is required');
+  if (input.gender !== 'male' && input.gender !== 'female') {
+    return fail('Select a gender');
+  }
 
   return run(async () => {
     if (input.customer_code?.trim()) {
@@ -65,6 +68,13 @@ export async function editCustomer(
 ): Promise<ControllerResult<void>> {
   if (!Number.isInteger(id) || id <= 0) {
     return fail('Invalid customer id');
+  }
+  if (
+    input.gender != null &&
+    input.gender !== 'male' &&
+    input.gender !== 'female'
+  ) {
+    return fail('Invalid gender');
   }
   return run(async () => {
     const existing = await customerService.findById(id);

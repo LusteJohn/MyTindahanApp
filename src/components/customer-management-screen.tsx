@@ -32,7 +32,7 @@ import { useColorScheme } from "@/hooks/use-color-scheme";
 import { StoreHeader } from "@/components/store-header";
 import { resolveProductImageSource } from "@/constants/product-images";
 import { routes } from "@backend/routes";
-import type { Customer } from "@backend/models/Customer";
+import type { Customer, CustomerGender } from "@backend/models/Customer";
 import type { CustomerGroup } from "@backend/models/CustomerGroup";
 import type { CustomerGroupMember } from "@backend/models/CustomerGroupMember";
 import type {
@@ -66,6 +66,17 @@ let AMBER_BG = StoreColors.amberSoft;
 let RED = StoreColors.red;
 let RED_BG = StoreColors.redSoft;
 const SHEET_RADIUS = 28;
+const CUSTOMER_PROFILE_IMAGES: Record<CustomerGender, number> = {
+  male: require("@/assets/images/male_profile.webp"),
+  female: require("@/assets/images/female_profile.webp"),
+};
+const CUSTOMER_GENDER_OPTIONS: {
+  value: CustomerGender;
+  label: string;
+}[] = [
+  { value: "male", label: "Male" },
+  { value: "female", label: "Female" },
+];
 
 subscribeToTheme(() => {
   BRAND_PURPLE = StoreColors.primary;
@@ -156,7 +167,7 @@ export function CustomerManagementScreen({
             : "Know your neighbors, keep credit clear."
         }
         count={mode === "customers" ? customers.length : undefined}
-        compact={mode === "utang"}
+        compact
         eyebrow={
           mode === "utang"
             ? "MyTindahan · CREDIT LEDGER"
@@ -478,9 +489,18 @@ function CustomerRow({
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
       <View style={styles.productAvatar}>
-        <ThemedText type="subtitle" style={styles.productAvatarText}>
-          {customer.first_name.charAt(0).toUpperCase()}
-        </ThemedText>
+        {customer.gender ? (
+          <Image
+            source={CUSTOMER_PROFILE_IMAGES[customer.gender]}
+            accessibilityLabel={`${customer.gender} customer profile`}
+            resizeMode="cover"
+            style={styles.customerProfileImage}
+          />
+        ) : (
+          <ThemedText type="subtitle" style={styles.productAvatarText}>
+            {customer.first_name.charAt(0).toUpperCase()}
+          </ThemedText>
+        )}
       </View>
       <View style={styles.rowMiddle}>
         <ThemedText type="smallBold" style={styles.productName} numberOfLines={1}>
@@ -518,12 +538,13 @@ function GroupsTab({
   onEdit: (g: CustomerGroup) => void;
   onDelete: (g: CustomerGroup) => void;
 }) {
-  const [expanded, setExpanded] = useState<number | null>(null);
+  const [activeGroupId, setActiveGroupId] = useState<number | null>(null);
   const [members, setMembers] = useState<Record<number, CustomerGroupMember[]>>(
     {},
   );
-  const [addMemberFor, setAddMemberFor] = useState<number | null>(null);
+  const [addingMember, setAddingMember] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<number | null>(null);
+  const [savingMember, setSavingMember] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -532,11 +553,13 @@ function GroupsTab({
   );
 
   async function toggle(group: CustomerGroup) {
-    if (expanded === group.id) {
-      setExpanded(null);
+    if (activeGroupId === group.id) {
+      closeGroupModal();
       return;
     }
-    setExpanded(group.id);
+    setActiveGroupId(group.id);
+    setAddingMember(false);
+    setSelectedCustomer(null);
     if (!members[group.id]) {
       const res = await routes.customerGroupMembers.listByGroup(group.id);
       if (res.ok) {
@@ -546,20 +569,39 @@ function GroupsTab({
   }
 
   async function handleAddMember() {
-    if (addMemberFor == null || selectedCustomer == null) return;
-    const res = await routes.customerGroupMembers.create({
-      group_id: addMemberFor,
-      customer_id: selectedCustomer,
-    });
-    if (!res.ok) {
-      Alert.alert("Error", res.error);
-      return;
+    const groupId = activeGroupId;
+    if (groupId == null || selectedCustomer == null) return;
+    setSavingMember(true);
+    try {
+      const res = await routes.customerGroupMembers.create({
+        group_id: groupId,
+        customer_id: selectedCustomer,
+      });
+      if (!res.ok) {
+        Alert.alert("Error", res.error);
+        return;
+      }
+      const refreshed = await routes.customerGroupMembers.listByGroup(groupId);
+      if (refreshed.ok) {
+        setMembers((prev) => ({ ...prev, [groupId]: refreshed.data }));
+      }
+      setAddingMember(false);
+      setSelectedCustomer(null);
+    } finally {
+      setSavingMember(false);
     }
-    const refreshed = await routes.customerGroupMembers.listByGroup(addMemberFor);
-    if (refreshed.ok) {
-      setMembers((prev) => ({ ...prev, [addMemberFor]: refreshed.data }));
-    }
-    setAddMemberFor(null);
+  }
+
+  function closeGroupModal() {
+    if (savingMember) return;
+    setActiveGroupId(null);
+    setAddingMember(false);
+    setSelectedCustomer(null);
+  }
+
+  function cancelAddMember() {
+    if (savingMember) return;
+    setAddingMember(false);
     setSelectedCustomer(null);
   }
 
@@ -588,156 +630,307 @@ function GroupsTab({
     );
   }
 
-  const availableCustomers = customers.filter(
-    (c) =>
-      addMemberFor == null ||
-      !(members[addMemberFor] ?? []).some((m) => m.customer_id === c.id),
-  );
+  const selectedGroup = groups.find((group) => group.id === activeGroupId);
+  const availableCustomers =
+    activeGroupId === null
+      ? []
+      : customers.filter(
+          (customer) =>
+            !(members[activeGroupId] ?? []).some(
+              (member) => member.customer_id === customer.id,
+            ),
+        );
+  const selectedMembers =
+    activeGroupId === null ? [] : (members[activeGroupId] ?? []);
 
   return (
-    <FlatList
-      data={groups}
-      keyExtractor={(item) => String(item.id)}
-      contentContainerStyle={styles.listContent}
-      refreshing={refreshing}
-      onRefresh={onRefresh}
-      ItemSeparatorComponent={() => <View style={styles.divider} />}
-      renderItem={({ item }) => (
-        <View>
-          <Pressable
-            onPress={() => toggle(item)}
-            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-          >
-            <View style={styles.productAvatar}>
-              <ThemedText type="subtitle" style={styles.productAvatarText}>
-                {item.group_name.charAt(0).toUpperCase()}
-              </ThemedText>
-            </View>
-            <View style={styles.rowMiddle}>
-              <ThemedText type="smallBold" style={styles.productName}>
-                {item.group_name}
-              </ThemedText>
-              <ThemedText type="small" style={{ color: MUTED }} numberOfLines={1}>
-                {item.description ?? "No description"}
-              </ThemedText>
-            </View>
-            <View style={styles.rowRight}>
-              <ThemedText style={styles.chevron}>
-                {expanded === item.id ? "⌄" : "›"}
-              </ThemedText>
-            </View>
-          </Pressable>
-
-          {expanded === item.id ? (
-            <View style={styles.groupDetail}>
-              {(members[item.id] ?? []).length === 0 ? (
-                <ThemedText type="small" style={{ color: MUTED }}>
-                  No members yet.
+    <>
+      <FlatList
+        data={groups}
+        keyExtractor={(item) => String(item.id)}
+        contentContainerStyle={styles.listContent}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        ItemSeparatorComponent={() => <View style={styles.divider} />}
+        renderItem={({ item }) => (
+          <View>
+            <Pressable
+              onPress={() => toggle(item)}
+              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+            >
+              <View style={styles.productAvatar}>
+                <ThemedText type="subtitle" style={styles.productAvatarText}>
+                  {item.group_name.charAt(0).toUpperCase()}
                 </ThemedText>
-              ) : (
-                (members[item.id] ?? []).map((m) => {
-                  const cust = customers.find((c) => c.id === m.customer_id);
-                  return (
-                    <View key={m.id} style={styles.memberRow}>
-                      <ThemedText type="small" style={{ flex: 1 }}>
-                        {cust
-                          ? `${cust.first_name} ${cust.last_name}`
-                          : `Customer #${m.customer_id}`}
-                      </ThemedText>
+              </View>
+              <View style={styles.rowMiddle}>
+                <ThemedText type="smallBold" style={styles.productName}>
+                  {item.group_name}
+                </ThemedText>
+                <ThemedText type="small" style={{ color: MUTED }} numberOfLines={1}>
+                  {item.description ?? "No description"}
+                </ThemedText>
+              </View>
+              <View style={styles.rowRight}>
+                <ThemedText style={styles.chevron}>›</ThemedText>
+              </View>
+            </Pressable>
+          </View>
+        )}
+        ListFooterComponent={<View style={{ height: BottomTabInset + 90 }} />}
+      />
+      <Modal
+        visible={activeGroupId !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeGroupModal}
+      >
+        <SafeAreaView
+          style={styles.memberModalBackdrop}
+          edges={["top", "bottom"]}
+        >
+          <ThemedView style={styles.memberModalCard}>
+            <View style={styles.memberModalHeader}>
+              {addingMember ? (
+                <Pressable
+                  onPress={cancelAddMember}
+                  disabled={savingMember}
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to group details"
+                  hitSlop={8}
+                  style={styles.memberModalClose}
+                >
+                  <ThemedText style={styles.memberModalCloseText}>‹</ThemedText>
+                </Pressable>
+              ) : null}
+              <View style={styles.memberModalHeading}>
+                <ThemedText
+                  type="subtitle"
+                  style={styles.memberModalTitle}
+                >
+                  {addingMember
+                    ? "Add group member"
+                    : selectedGroup?.group_name ?? "Group details"}
+                </ThemedText>
+                <ThemedText type="small" style={{ color: MUTED }}>
+                  {addingMember
+                    ? `Choose a customer for ${selectedGroup?.group_name ?? "this group"}.`
+                    : selectedGroup?.description ?? "Manage group members."}
+                </ThemedText>
+              </View>
+              <Pressable
+                onPress={closeGroupModal}
+                disabled={savingMember}
+                accessibilityRole="button"
+                accessibilityLabel="Close group details"
+                hitSlop={8}
+                style={styles.memberModalClose}
+              >
+                <ThemedText style={styles.memberModalCloseText}>×</ThemedText>
+              </Pressable>
+            </View>
+            <ScrollView
+              style={styles.memberModalScroll}
+              contentContainerStyle={styles.memberModalList}
+            >
+              {addingMember ? (
+                availableCustomers.length === 0 ? (
+                  <ThemedText type="small" style={styles.memberEmpty}>
+                    {customers.length === 0
+                      ? "Add customers before adding group members."
+                      : "All customers are already in this group."}
+                  </ThemedText>
+                ) : (
+                  availableCustomers.map((customer) => {
+                    const isSelected = selectedCustomer === customer.id;
+                    return (
                       <Pressable
-                        onPress={() => handleRemoveMember(item.id, m.customer_id)}
-                        hitSlop={6}
-                      >
-                        <ThemedText type="smallBold" style={{ color: RED }}>
-                          Remove
-                        </ThemedText>
-                      </Pressable>
-                    </View>
-                  );
-                })
-              )}
-
-              {addMemberFor === item.id ? (
-                <View style={styles.addMemberBox}>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.memberChips}>
-                    {availableCustomers.map((c) => (
-                      <Pressable
-                        key={c.id}
-                        onPress={() => setSelectedCustomer(c.id)}
+                        key={customer.id}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: isSelected }}
+                        onPress={() => setSelectedCustomer(customer.id)}
                         style={[
-                          styles.chip,
-                          selectedCustomer === c.id && styles.chipActive,
-                        ]}>
-                        <ThemedText
-                          type="small"
-                          style={{
-                            color: selectedCustomer === c.id ? "#FFFFFF" : MUTED,
-                          }}>
-                          {c.first_name}
-                        </ThemedText>
+                          styles.memberOption,
+                          isSelected && styles.memberOptionActive,
+                        ]}
+                      >
+                        <View style={styles.memberOptionCopy}>
+                          <ThemedText type="smallBold">
+                            {customer.first_name} {customer.last_name}
+                          </ThemedText>
+                          <ThemedText
+                            type="small"
+                            style={{ color: MUTED, fontSize: 11 }}
+                          >
+                            {customer.customer_code}
+                          </ThemedText>
+                        </View>
+                        <View
+                          style={[
+                            styles.memberOptionIndicator,
+                            isSelected && styles.memberOptionIndicatorActive,
+                          ]}
+                        >
+                          {isSelected ? (
+                            <ThemedText
+                              type="smallBold"
+                              style={{ color: "#FFFFFF" }}
+                            >
+                              ✓
+                            </ThemedText>
+                          ) : null}
+                        </View>
                       </Pressable>
-                    ))}
-                  </ScrollView>
-                  <View style={styles.addMemberActions}>
-                    <Pressable
-                      onPress={() => {
-                        setAddMemberFor(null);
-                        setSelectedCustomer(null);
-                      }}
-                      style={[styles.imageActionButton, { flex: 1 }]}>
-                      <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
-                        Cancel
-                      </ThemedText>
-                    </Pressable>
-                    <Pressable
-                      onPress={handleAddMember}
-                      disabled={selectedCustomer == null}
-                      style={[
-                        styles.imageActionButton,
-                        { flex: 1, backgroundColor: BRAND_PURPLE },
-                      ]}>
-                      <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
-                        Add
-                      </ThemedText>
-                    </Pressable>
-                  </View>
-                </View>
+                    );
+                  })
+                )
               ) : (
+                selectedGroup ? (
+                  <View style={styles.groupDetail}>
+                    <ThemedText
+                      type="smallBold"
+                      style={styles.memberSectionTitle}
+                    >
+                      Members ({selectedMembers.length})
+                    </ThemedText>
+                    {selectedMembers.length === 0 ? (
+                      <ThemedText type="small" style={{ color: MUTED }}>
+                        No members yet.
+                      </ThemedText>
+                    ) : (
+                      selectedMembers.map((member) => {
+                        const customer = customers.find(
+                          (candidate) =>
+                            candidate.id === member.customer_id,
+                        );
+                        return (
+                          <View key={member.id} style={styles.memberRow}>
+                            <ThemedText type="small" style={{ flex: 1 }}>
+                              {customer
+                                ? `${customer.first_name} ${customer.last_name}`
+                                : `Customer #${member.customer_id}`}
+                            </ThemedText>
+                            <Pressable
+                              onPress={() =>
+                                handleRemoveMember(
+                                  selectedGroup.id,
+                                  member.customer_id,
+                                )
+                              }
+                              hitSlop={6}
+                            >
+                              <ThemedText
+                                type="smallBold"
+                                style={{ color: RED }}
+                              >
+                                Remove
+                              </ThemedText>
+                            </Pressable>
+                          </View>
+                        );
+                      })
+                    )}
+                  </View>
+                ) : (
+                  <ThemedText type="small" style={styles.memberEmpty}>
+                    This group is no longer available.
+                  </ThemedText>
+                )
+              )}
+            </ScrollView>
+            {addingMember ? (
+              <View style={styles.modalFooter}>
+                <Pressable
+                  onPress={cancelAddMember}
+                  disabled={savingMember}
+                  style={({ pressed }) => [
+                    styles.footerButton,
+                    styles.footerButtonOutline,
+                    (pressed || savingMember) && styles.pressed,
+                  ]}
+                >
+                  <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                    Cancel
+                  </ThemedText>
+                </Pressable>
+                <Pressable
+                  onPress={handleAddMember}
+                  disabled={selectedCustomer === null || savingMember}
+                  style={({ pressed }) => [
+                    styles.footerButton,
+                    { backgroundColor: BRAND_PURPLE },
+                    (pressed || selectedCustomer === null || savingMember) &&
+                      styles.pressed,
+                  ]}
+                >
+                  {savingMember ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
+                      Add member
+                    </ThemedText>
+                  )}
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.memberModalActions}>
                 <Pressable
                   onPress={() => {
-                    setAddMemberFor(item.id);
+                    setAddingMember(true);
                     setSelectedCustomer(null);
                   }}
-                  style={styles.addMemberButton}>
-                  <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                  style={({ pressed }) => [
+                    styles.footerButton,
+                    { backgroundColor: BRAND_PURPLE },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
                     + Add member
                   </ThemedText>
                 </Pressable>
-              )}
-
-              <Pressable
-                onPress={() => onEdit(item)}
-                style={styles.addMemberButton}>
-                <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
-                  Edit group
-                </ThemedText>
-              </Pressable>
-              <Pressable
-                onPress={() => onDelete(item)}
-                style={styles.addMemberButton}>
-                <ThemedText type="smallBold" style={{ color: RED }}>
-                  Delete group
-                </ThemedText>
-              </Pressable>
-            </View>
-          ) : null}
-        </View>
-      )}
-      ListFooterComponent={<View style={{ height: BottomTabInset + 90 }} />}
-    />
+                <View style={styles.memberModalActionRow}>
+                  <Pressable
+                    disabled={!selectedGroup}
+                    onPress={() => {
+                      if (!selectedGroup) return;
+                      closeGroupModal();
+                      onEdit(selectedGroup);
+                    }}
+                    style={({ pressed }) => [
+                      styles.memberModalActionButton,
+                      styles.memberModalEditButton,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                      Edit group
+                    </ThemedText>
+                  </Pressable>
+                  <Pressable
+                    disabled={!selectedGroup}
+                    onPress={() => {
+                      if (!selectedGroup) return;
+                      closeGroupModal();
+                      onDelete(selectedGroup);
+                    }}
+                    style={({ pressed }) => [
+                      styles.memberModalActionButton,
+                      styles.memberModalDeleteButton,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <ThemedText type="smallBold" style={{ color: RED }}>
+                      Delete group
+                    </ThemedText>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+          </ThemedView>
+        </SafeAreaView>
+      </Modal>
+    </>
   );
 }
 
@@ -919,6 +1112,7 @@ function CustomerFormModal({
   const theme = useTheme();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [gender, setGender] = useState<CustomerGender | null>(null);
   const [contact, setContact] = useState("");
   const [address, setAddress] = useState("");
   const [saving, setSaving] = useState(false);
@@ -930,6 +1124,7 @@ function CustomerFormModal({
     setInitializedFor(targetId);
     setFirstName(customer?.first_name ?? "");
     setLastName(customer?.last_name ?? "");
+    setGender(customer?.gender ?? null);
     setContact(customer?.contact_number ?? "");
     setAddress(customer?.address ?? "");
     setError(null);
@@ -939,6 +1134,7 @@ function CustomerFormModal({
     setError(null);
     if (!firstName.trim()) return setError("First name is required");
     if (!lastName.trim()) return setError("Last name is required");
+    if (!customer && gender === null) return setError("Select a gender");
     setSaving(true);
     try {
       const payload = {
@@ -950,12 +1146,29 @@ function CustomerFormModal({
         credit_limit: customer?.credit_limit ?? 0,
       };
       const res = customer
-        ? await routes.customers.update(customer.id, payload)
-        : await routes.customers.create(payload);
+        ? await routes.customers.update(customer.id, {
+            ...payload,
+            gender: gender ?? customer.gender,
+          })
+        : gender === null
+          ? null
+          : await routes.customers.create({ ...payload, gender });
+      if (res === null) {
+        setError("Select a gender");
+        return;
+      }
       if (!res.ok) {
         setError(res.error);
-        setSaving(false);
         return;
+      }
+      if (!customer) {
+        setFirstName("");
+        setLastName("");
+        setGender(null);
+        setContact("");
+        setAddress("");
+        setError(null);
+        setInitializedFor(null);
       }
       onSaved();
     } catch (err) {
@@ -995,6 +1208,41 @@ function CustomerFormModal({
                 </Field>
               </View>
             </View>
+            <Field label="Gender">
+              <View style={styles.genderOptions}>
+                {CUSTOMER_GENDER_OPTIONS.map((option) => {
+                  const selected = gender === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      accessibilityRole="radio"
+                      accessibilityLabel={option.label}
+                      accessibilityState={{ selected }}
+                      onPress={() => setGender(option.value)}
+                      style={[
+                        styles.genderOption,
+                        selected && styles.genderOptionActive,
+                      ]}
+                    >
+                      <Image
+                        source={CUSTOMER_PROFILE_IMAGES[option.value]}
+                        accessible={false}
+                        resizeMode="contain"
+                        style={styles.genderOptionImage}
+                      />
+                      <ThemedText
+                        type="smallBold"
+                        style={{
+                          color: selected ? BRAND_PURPLE : MUTED,
+                        }}
+                      >
+                        {option.label}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Field>
             <Field label="Contact number">
               <TextInput
                 style={inputStyle(theme)}
@@ -1112,6 +1360,12 @@ function GroupFormModal({
         setError(res.error);
         setSaving(false);
         return;
+      }
+      if (!group) {
+        setName("");
+        setDescription("");
+        setError(null);
+        setInitializedFor(null);
       }
       onSaved();
     } catch (err) {
@@ -2231,6 +2485,7 @@ const styles = createAdaptiveStyles({
     justifyContent: "center",
     overflow: "hidden",
   },
+  customerProfileImage: { width: 56, height: 56 },
   productAvatarText: { color: BRAND_PURPLE, fontWeight: "800" },
   productName: { color: INK, fontSize: 16 },
   chevron: { color: MUTED, fontSize: 24, lineHeight: 24 },
@@ -2283,11 +2538,115 @@ const styles = createAdaptiveStyles({
     alignItems: "center",
     paddingVertical: 4,
   },
-  addMemberBox: { gap: 8 },
-  memberChips: { flexGrow: 0 },
-  addMemberActions: { flexDirection: "row", gap: 8 },
-  addMemberButton: { paddingVertical: 6 },
   chipsRow: { flexDirection: "row", gap: 8, paddingRight: 8 },
+  memberOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  memberOptionActive: {
+    borderColor: BRAND_PURPLE,
+    backgroundColor: BRAND_LAVENDER,
+  },
+  memberOptionCopy: { flex: 1, gap: 3 },
+  memberModalBackdrop: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    backgroundColor: "rgba(23, 19, 16, 0.58)",
+  },
+  memberModalCard: {
+    width: "100%",
+    maxWidth: 420,
+    maxHeight: "90%",
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+    overflow: "hidden",
+    elevation: 12,
+  },
+  memberModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: StoreColors.line,
+  },
+  memberModalHeading: { flex: 1, gap: 4 },
+  memberModalTitle: { color: INK, fontSize: 19, lineHeight: 24 },
+  memberModalClose: {
+    width: 38,
+    height: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 19,
+    backgroundColor: StoreColors.pale,
+  },
+  memberModalCloseText: {
+    color: BRAND_PURPLE,
+    fontSize: 26,
+    lineHeight: 30,
+  },
+  memberModalScroll: { flexShrink: 1 },
+  memberModalList: {
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  memberSectionTitle: { color: INK, fontSize: 14 },
+  memberModalActions: {
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+  },
+  memberModalActionRow: { flexDirection: "row", gap: 10 },
+  memberModalActionButton: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  memberModalEditButton: {
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  memberModalDeleteButton: {
+    borderColor: RED_BG,
+    backgroundColor: RED_BG,
+  },
+  memberOptionIndicator: {
+    width: 24,
+    height: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: StoreColors.outline,
+  },
+  memberOptionIndicatorActive: {
+    borderColor: BRAND_PURPLE,
+    backgroundColor: BRAND_PURPLE,
+  },
+  memberEmpty: {
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: StoreColors.pale,
+    color: MUTED,
+    textAlign: "center",
+  },
 
   // Chips
   chip: {
@@ -2302,6 +2661,23 @@ const styles = createAdaptiveStyles({
 
   // Modals
   formContent: { padding: 20, gap: 12 },
+  genderOptions: { flexDirection: "row", gap: 10 },
+  genderOption: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  genderOptionActive: {
+    borderColor: BRAND_PURPLE,
+    backgroundColor: BRAND_LAVENDER,
+  },
+  genderOptionImage: { width: 52, height: 52 },
   twoCol: { flexDirection: "row", gap: 12 },
   field: { gap: 6 },
   fieldLabel: { color: INK, marginTop: 4 },

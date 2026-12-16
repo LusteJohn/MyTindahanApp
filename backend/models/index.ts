@@ -9,6 +9,7 @@ export type {
   NewCustomer,
   UpdateCustomer,
   CustomerStatus,
+  CustomerGender,
 } from './Customer';
 export type {
   CustomerGroup,
