@@ -2168,6 +2168,7 @@ function DebtDetailsModal({
   const [ledger, setLedger] = useState<DebtCustomerLedger | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const customerId = customer?.id;
 
   useEffect(() => {
@@ -2194,6 +2195,30 @@ function DebtDetailsModal({
 
   const currentLedger =
     ledger?.customer_id === customerId ? ledger : null;
+  const dateOptions = currentLedger
+    ? [
+        ...new Set([
+          ...currentLedger.obligations.map((obligation) =>
+            getDateKey(obligation.obligation_date),
+          ),
+          ...currentLedger.payments.map((payment) =>
+            getDateKey(payment.payment_date),
+          ),
+        ]),
+      ].sort((first, second) => second.localeCompare(first))
+    : [];
+  const activeDate =
+    selectedDate && dateOptions.includes(selectedDate)
+      ? selectedDate
+      : (dateOptions[0] ?? null);
+  const visibleObligations =
+    currentLedger?.obligations.filter(
+      (obligation) => getDateKey(obligation.obligation_date) === activeDate,
+    ) ?? [];
+  const visiblePayments =
+    currentLedger?.payments.filter(
+      (payment) => getDateKey(payment.payment_date) === activeDate,
+    ) ?? [];
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -2202,6 +2227,41 @@ function DebtDetailsModal({
           title={`Utang details: ${customer?.first_name ?? "Customer"}`}
         />
         <SafeAreaView style={[styles.flex, styles.sheet]} edges={["bottom"]}>
+          {currentLedger && dateOptions.length > 0 ? (
+            <View style={styles.dayFilterHeader}>
+              <ThemedText type="smallBold" style={styles.dayFilterTitle}>
+                Filter by day
+              </ThemedText>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsRow}>
+                {dateOptions.map((date) => {
+                  const selected = activeDate === date;
+                  return (
+                    <Pressable
+                      key={date}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => setSelectedDate(date)}
+                      style={[
+                        styles.chip,
+                        selected && styles.chipActive,
+                      ]}>
+                      <ThemedText
+                        type="small"
+                        style={{
+                          color: selected ? "#FFFFFF" : INK,
+                          fontWeight: selected ? "700" : "500",
+                        }}>
+                        {formatDate(date)}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
           <ScrollView contentContainerStyle={styles.formContent}>
             {currentLedger ? (
               <>
@@ -2225,12 +2285,12 @@ function DebtDetailsModal({
                 <ThemedText type="smallBold" style={styles.sectionTitle}>
                   Utang records
                 </ThemedText>
-                {currentLedger.obligations.length === 0 ? (
+                {visibleObligations.length === 0 ? (
                   <ThemedText type="small" style={{ color: MUTED }}>
-                    No utang records found for this customer.
+                    No utang records found for this day.
                   </ThemedText>
                 ) : (
-                  currentLedger.obligations.map((obligation) => {
+                  visibleObligations.map((obligation) => {
                     const items = currentLedger.items.filter(
                       (item) => item.obligation_id === obligation.id,
                     );
@@ -2341,12 +2401,12 @@ function DebtDetailsModal({
                 <ThemedText type="smallBold" style={styles.sectionTitle}>
                   Payments
                 </ThemedText>
-                {currentLedger.payments.length === 0 ? (
+                {visiblePayments.length === 0 ? (
                   <ThemedText type="small" style={{ color: MUTED }}>
-                    No payments recorded yet.
+                    No payments recorded for this day.
                   </ThemedText>
                 ) : (
-                  currentLedger.payments.map((payment) => (
+                  visiblePayments.map((payment) => (
                     <View key={payment.id} style={styles.paymentHistoryRow}>
                       <View style={styles.rowMiddle}>
                         <ThemedText type="smallBold" style={styles.productName}>
@@ -2416,13 +2476,34 @@ function formatPesos(centavos: number): string {
 }
 
 function formatDate(value: string): string {
-  const date = new Date(value);
+  const dateKey = getDateKey(value);
+  const dateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  const date = dateParts
+    ? new Date(
+        Number(dateParts[1]),
+        Number(dateParts[2]) - 1,
+        Number(dateParts[3]),
+      )
+    : new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleDateString("en-PH", {
     year: "numeric",
     month: "short",
     day: "numeric",
   });
+}
+
+function getDateKey(value: string): string {
+  const dateParts = /^(\d{4}-\d{2}-\d{2})/.exec(value);
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  if (dateParts && !hasTimezone) return dateParts[1];
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return dateParts?.[1] ?? value;
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 const styles = createAdaptiveStyles({
@@ -2872,6 +2953,15 @@ const styles = createAdaptiveStyles({
 
   // Modals
   formContent: { padding: 20, gap: 12 },
+  dayFilterHeader: {
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: StoreColors.line,
+    backgroundColor: SURFACE,
+  },
+  dayFilterTitle: { color: INK },
   customerProfilePreview: {
     flexDirection: "row",
     alignItems: "center",
