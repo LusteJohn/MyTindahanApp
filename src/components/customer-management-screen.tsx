@@ -953,23 +953,10 @@ function UtangTab({
   onPay: (customerId: number) => void;
   onDetails: (customerId: number) => void;
 }) {
-  if (debtAccounts.length === 0) {
-    return (
-      <View style={styles.center}>
-        <ThemedText type="small" style={{ color: MUTED }}>
-          No customer debts recorded yet.
-        </ThemedText>
-        <Pressable onPress={onAdd} style={styles.debtActionPrimary}>
-          <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
-            Record product utang
-          </ThemedText>
-        </Pressable>
-        <Pressable onPress={onAddOpeningBalance} style={styles.retryButton}>
-          <ThemedText type="linkPrimary">Add an existing paper balance</ThemedText>
-        </Pressable>
-      </View>
-    );
-  }
+  const totalOutstanding = debtAccounts.reduce(
+    (total, account) => total + account.outstanding_centavos,
+    0,
+  );
 
   return (
     <FlatList
@@ -980,19 +967,99 @@ function UtangTab({
       onRefresh={onRefresh}
       ItemSeparatorComponent={() => <View style={styles.divider} />}
       ListHeaderComponent={
-        <View style={styles.debtActions}>
-          <Pressable onPress={onAdd} style={styles.debtActionPrimary}>
-            <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
-              + New product utang
-            </ThemedText>
-          </Pressable>
-          <Pressable
-            onPress={onAddOpeningBalance}
-            style={styles.debtActionSecondary}>
-            <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
-              Add existing balance
-            </ThemedText>
-          </Pressable>
+        <View>
+          <View style={styles.debtHero}>
+            <View style={styles.debtHeroCopy}>
+              <ThemedText type="smallBold" style={styles.debtHeroKicker}>
+                CREDIT OVERVIEW
+              </ThemedText>
+              <ThemedText type="smallBold" style={styles.debtHeroTitle}>
+                Keep every balance clear
+              </ThemedText>
+              <ThemedText type="small" style={styles.debtHeroText}>
+                Track customer credit and payments in one place.
+              </ThemedText>
+              <View style={styles.debtHeroStats}>
+                <View style={styles.debtHeroStat}>
+                  <ThemedText type="smallBold" style={styles.debtHeroStatValue}>
+                    {debtAccounts.length}
+                  </ThemedText>
+                  <ThemedText style={styles.debtHeroStatLabel}>
+                    accounts
+                  </ThemedText>
+                </View>
+                <View style={styles.debtHeroStat}>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.debtHeroStatValue}
+                    numberOfLines={1}
+                  >
+                    {formatPesos(totalOutstanding)}
+                  </ThemedText>
+                  <ThemedText style={styles.debtHeroStatLabel}>
+                    outstanding
+                  </ThemedText>
+                </View>
+              </View>
+            </View>
+            <Image
+              source={require("@/assets/images/debt-hero.webp")}
+              accessibilityLabel="Illustration of a debt ledger"
+              resizeMode="contain"
+              style={styles.debtHeroImage}
+            />
+          </View>
+          <View style={styles.debtActions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onAdd}
+              style={({ pressed }) => [
+                styles.debtActionPrimary,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={styles.debtActionCopy}>
+                <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
+                  Record product utang
+                </ThemedText>
+                <ThemedText type="small" style={styles.debtActionPrimaryHint}>
+                  Add items from your inventory
+                </ThemedText>
+              </View>
+              <ThemedText style={styles.debtActionArrow}>›</ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onAddOpeningBalance}
+              style={({ pressed }) => [
+                styles.debtActionSecondary,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={styles.debtActionCopy}>
+                <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                  Add existing balance
+                </ThemedText>
+                <ThemedText type="small" style={{ color: MUTED }}>
+                  Enter a balance from paper records
+                </ThemedText>
+              </View>
+              <ThemedText style={styles.debtActionSecondaryArrow}>
+                ›
+              </ThemedText>
+            </Pressable>
+          </View>
+        </View>
+      }
+      ListEmptyComponent={
+        <View style={styles.debtEmptyCard}>
+          <ThemedText type="smallBold" style={styles.debtEmptyTitle}>
+            No customer debts recorded yet
+          </ThemedText>
+          <ThemedText type="small" style={styles.debtEmptyText}>
+            Use either action above to record a product utang or an existing
+            balance.
+          </ThemedText>
         </View>
       }
       renderItem={({ item }) => {
@@ -1000,28 +1067,32 @@ function UtangTab({
         if (!customer) return null;
         const hasBalance = item.outstanding_centavos > 0;
         return (
-          <View style={styles.row}>
-            <View style={styles.productAvatar}>
-              <ThemedText type="subtitle" style={styles.productAvatarText}>
-                {customer.first_name.charAt(0).toUpperCase()}
-              </ThemedText>
-            </View>
-            <View style={styles.rowMiddle}>
-              <ThemedText type="smallBold" style={styles.productName}>
-                {customer.first_name} {customer.last_name}
-              </ThemedText>
-              <ThemedText type="small" style={{ color: MUTED }}>
-                {item.obligation_count} debt record
-                {item.obligation_count === 1 ? "" : "s"}
-                {item.last_obligation_date
-                  ? ` · Latest ${formatDate(item.last_obligation_date)}`
-                  : ""}
-              </ThemedText>
-              <ThemedText type="small" style={{ color: MUTED }}>
-                Balance: {formatPesos(item.outstanding_centavos)}
-              </ThemedText>
-            </View>
-            <View style={styles.rowRight}>
+          <View style={styles.debtAccountCard}>
+            <View style={styles.debtAccountSummary}>
+              <View style={styles.productAvatar}>
+                <ThemedText type="subtitle" style={styles.productAvatarText}>
+                  {customer.first_name.charAt(0).toUpperCase()}
+                </ThemedText>
+              </View>
+              <View style={styles.debtAccountCopy}>
+                <ThemedText
+                  type="smallBold"
+                  style={styles.productName}
+                  numberOfLines={1}
+                >
+                  {customer.first_name} {customer.last_name}
+                </ThemedText>
+                <ThemedText type="small" style={{ color: MUTED }}>
+                  {item.obligation_count} debt record
+                  {item.obligation_count === 1 ? "" : "s"}
+                  {item.last_obligation_date
+                    ? ` · Latest ${formatDate(item.last_obligation_date)}`
+                    : ""}
+                </ThemedText>
+                <ThemedText type="smallBold" style={{ color: INK }}>
+                  Balance: {formatPesos(item.outstanding_centavos)}
+                </ThemedText>
+              </View>
               <View
                 style={[
                   styles.stockPill,
@@ -1033,26 +1104,31 @@ function UtangTab({
                   {hasBalance ? "OWES" : "PAID"}
                 </ThemedText>
               </View>
+            </View>
+            <View style={styles.debtAccountActions}>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => onDetails(item.customer_id)}
-                hitSlop={6}
                 style={({ pressed }) => [
-                  styles.detailsButton,
+                  styles.debtAccountButton,
+                  styles.debtAccountSecondaryButton,
                   pressed && styles.pressed,
-                ]}>
-                <ThemedText type="smallBold" style={styles.detailsButtonText}>
+                ]}
+              >
+                <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
                   Details
                 </ThemedText>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
                 onPress={() => onPay(item.customer_id)}
-                hitSlop={6}
                 style={({ pressed }) => [
-                  styles.stockPill,
+                  styles.debtAccountButton,
+                  styles.debtAccountPrimaryButton,
                   pressed && styles.pressed,
-                ]}>
-                <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                ]}
+              >
+                <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
                   {hasBalance ? "Pay / history" : "History"}
                 </ThemedText>
               </Pressable>
@@ -1184,6 +1260,41 @@ function CustomerFormModal({
         <ModalHeader title={customer ? "Edit Customer" : "Add Customer"} />
         <SafeAreaView style={[styles.flex, styles.sheet]} edges={["bottom"]}>
           <ScrollView contentContainerStyle={styles.formContent}>
+            <View style={styles.customerProfilePreview}>
+              <View style={styles.customerProfilePreviewAvatar}>
+                {gender ? (
+                  <Image
+                    source={CUSTOMER_PROFILE_IMAGES[gender]}
+                    accessibilityLabel={`${gender} customer profile`}
+                    resizeMode="contain"
+                    style={styles.customerProfilePreviewImage}
+                  />
+                ) : (
+                  <ThemedText
+                    type="subtitle"
+                    style={styles.customerProfilePreviewInitial}
+                  >
+                    {firstName.trim().charAt(0).toUpperCase() || "?"}
+                  </ThemedText>
+                )}
+              </View>
+              <View style={styles.customerProfilePreviewCopy}>
+                <ThemedText
+                  type="smallBold"
+                  style={styles.customerProfilePreviewTitle}
+                >
+                  Customer profile
+                </ThemedText>
+                <ThemedText
+                  type="small"
+                  style={styles.customerProfilePreviewSubtitle}
+                >
+                  {gender
+                    ? `${gender[0].toUpperCase()}${gender.slice(1)} profile photo`
+                    : "Choose a gender to load a profile photo"}
+                </ThemedText>
+              </View>
+            </View>
             <View style={styles.twoCol}>
               <View style={styles.flex}>
                 <Field label="First name">
@@ -2441,25 +2552,125 @@ const styles = createAdaptiveStyles({
   },
 
   listContent: { paddingHorizontal: 12 },
-  debtActions: {
+  debtHero: {
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "center",
     gap: 8,
-    paddingVertical: 12,
+    marginHorizontal: 2,
+    marginTop: 10,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: StoreColors.outline,
+    backgroundColor: StoreColors.pale,
+    overflow: "hidden",
+  },
+  debtHeroCopy: { flex: 1, gap: 4 },
+  debtHeroKicker: {
+    color: BRAND_PURPLE,
+    fontSize: 9,
+    letterSpacing: 0.8,
+  },
+  debtHeroTitle: { color: INK, fontSize: 18, lineHeight: 22 },
+  debtHeroText: { color: MUTED, fontSize: 11, lineHeight: 15 },
+  debtHeroStats: { flexDirection: "row", gap: 6, marginTop: 3 },
+  debtHeroStat: {
+    flex: 1,
+    gap: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: StoreColors.surface,
+  },
+  debtHeroStatValue: { color: BRAND_PURPLE, fontSize: 12 },
+  debtHeroStatLabel: { color: MUTED, fontSize: 9 },
+  debtHeroImage: { width: 88, height: 100 },
+  debtActions: {
+    gap: 9,
+    paddingTop: 12,
+    paddingBottom: 14,
   },
   debtActionPrimary: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    minHeight: 64,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 14,
+    borderRadius: 16,
     backgroundColor: BRAND_PURPLE,
   },
+  debtActionCopy: { flex: 1, gap: 3 },
+  debtActionPrimaryHint: { color: "#F6EDE7", fontSize: 11 },
+  debtActionArrow: {
+    color: "#FFFFFF",
+    fontSize: 24,
+    lineHeight: 28,
+  },
   debtActionSecondary: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    minHeight: 64,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: StoreColors.line,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: StoreColors.surface,
+  },
+  debtActionSecondaryArrow: {
+    color: BRAND_PURPLE,
+    fontSize: 24,
+    lineHeight: 28,
+  },
+  debtEmptyCard: {
+    alignItems: "center",
+    gap: 6,
+    marginHorizontal: 2,
+    padding: 18,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  debtEmptyTitle: { color: INK, textAlign: "center" },
+  debtEmptyText: { color: MUTED, textAlign: "center", lineHeight: 18 },
+  debtAccountCard: {
+    gap: 12,
+    marginHorizontal: 2,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  debtAccountSummary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  debtAccountCopy: { flex: 1, gap: 3 },
+  debtAccountActions: { flexDirection: "row", gap: 8 },
+  debtAccountButton: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 42,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  debtAccountSecondaryButton: {
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  debtAccountPrimaryButton: {
+    borderColor: BRAND_PURPLE,
+    backgroundColor: BRAND_PURPLE,
   },
   divider: { height: 10, backgroundColor: "transparent" },
   row: {
@@ -2661,6 +2872,34 @@ const styles = createAdaptiveStyles({
 
   // Modals
   formContent: { padding: 20, gap: 12 },
+  customerProfilePreview: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.pale,
+  },
+  customerProfilePreviewAvatar: {
+    width: 64,
+    height: 64,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
+    backgroundColor: StoreColors.surface,
+    overflow: "hidden",
+  },
+  customerProfilePreviewImage: { width: 64, height: 64 },
+  customerProfilePreviewInitial: {
+    color: BRAND_PURPLE,
+    fontSize: 22,
+    fontWeight: "800",
+  },
+  customerProfilePreviewCopy: { flex: 1, gap: 3 },
+  customerProfilePreviewTitle: { color: INK },
+  customerProfilePreviewSubtitle: { color: MUTED, fontSize: 12 },
   genderOptions: { flexDirection: "row", gap: 10 },
   genderOption: {
     flex: 1,
