@@ -42,14 +42,15 @@ export async function create(customer: NewCustomer): Promise<number> {
       `PENDING-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const result = await db.runAsync(
       `INSERT INTO ${TABLES.customers}
-         (customer_code, first_name, last_name, contact_number, address, credit_limit, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (customer_code, first_name, last_name, contact_number, address, gender, credit_limit, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         temporaryCode,
         customer.first_name,
         customer.last_name,
         customer.contact_number ?? null,
         customer.address ?? null,
+        customer.gender,
         customer.credit_limit ?? 0,
         customer.status ?? 'active',
       ]
@@ -75,6 +76,7 @@ export async function update(id: number, customer: UpdateCustomer): Promise<void
            last_name = ?,
            contact_number = ?,
            address = ?,
+           gender = COALESCE(?, gender),
            credit_limit = ?,
            status = ?,
            updated_at = datetime('now')
@@ -85,6 +87,7 @@ export async function update(id: number, customer: UpdateCustomer): Promise<void
       customer.last_name ?? '',
       customer.contact_number ?? null,
       customer.address ?? null,
+      customer.gender ?? null,
       customer.credit_limit ?? 0,
       customer.status ?? 'active',
       id,

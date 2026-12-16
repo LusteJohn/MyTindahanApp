@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS customers (
   last_name      TEXT    NOT NULL,
   contact_number TEXT,
   address        TEXT,
+  gender         TEXT CHECK (gender IN ('male', 'female') OR gender IS NULL),
   credit_limit   REAL    NOT NULL DEFAULT 0,
   status         TEXT    NOT NULL DEFAULT 'active',
   created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
@@ -425,6 +426,12 @@ export async function initializeDatabase(): Promise<SQLiteDatabase> {
   // Lightweight migrations for columns added after the first release.
   // `CREATE TABLE IF NOT EXISTS` won't alter existing tables, so new
   // columns are added here guarded by a column check.
+  await ensureColumn(
+    db,
+    'customers',
+    'gender',
+    "TEXT CHECK (gender IN ('male', 'female') OR gender IS NULL)"
+  );
   await ensureColumn(db, 'products', 'image_uri', 'TEXT');
 
   // PRAGMA statements do not support bind parameters, so the (trusted,

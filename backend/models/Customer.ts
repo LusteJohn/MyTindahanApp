@@ -4,6 +4,7 @@
  */
 
 export type CustomerStatus = 'active' | 'inactive' | 'blacklisted';
+export type CustomerGender = 'male' | 'female';
 
 export interface Customer {
   id: number;
@@ -12,6 +13,7 @@ export interface Customer {
   last_name: string;
   contact_number: string | null;
   address: string | null;
+  gender: CustomerGender | null;
   credit_limit: number;
   status: string;
   created_at: string;
@@ -23,6 +25,7 @@ export interface NewCustomer {
   customer_code?: string;
   first_name: string;
   last_name: string;
+  gender: CustomerGender;
   contact_number?: string | null;
   address?: string | null;
   credit_limit?: number;
@@ -34,6 +37,7 @@ export interface UpdateCustomer {
   customer_code?: string;
   first_name?: string;
   last_name?: string;
+  gender?: CustomerGender | null;
   contact_number?: string | null;
   address?: string | null;
   credit_limit?: number;
