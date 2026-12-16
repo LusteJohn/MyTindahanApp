@@ -1,18 +1,20 @@
 import { NativeTabs } from "expo-router/native-tabs";
-import { StoreColors } from "@/constants/theme";
+import { Colors, StoreColors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 
 /** Warm, rounded navigation for the MyTindahan storefront. */
 
 export default function AppTabs() {
-  useColorScheme();
+  const colorScheme = useColorScheme();
   return (
     <NativeTabs
-      backgroundColor={StoreColors.background}
+      backgroundColor={Colors[colorScheme].background}
       tintColor={StoreColors.primary}
       iconColor={{ default: StoreColors.muted, selected: StoreColors.primary }}
       indicatorColor={StoreColors.goldSoft}
       rippleColor={StoreColors.pale}
+      labelVisibilityMode="labeled"
+      backBehavior="history"
       labelStyle={{
         default: { color: StoreColors.muted, fontSize: 11, fontWeight: "600" },
         selected: { color: StoreColors.ink, fontSize: 11, fontWeight: "700" },
