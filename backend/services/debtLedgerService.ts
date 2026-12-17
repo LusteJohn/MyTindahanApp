@@ -42,7 +42,7 @@ interface PayableItem {
 export async function listAccounts(): Promise<DebtAccountSummary[]> {
   const db = await getDatabase();
   return db.getAllAsync<DebtAccountSummary>(
-    `SELECT a.id, a.customer_id, c.first_name, c.last_name, c.contact_number,
+    `SELECT a.id, a.customer_id, c.customer_code, c.first_name, c.last_name, c.contact_number,
             COALESCE((
               SELECT MAX(0,
                 COALESCE(SUM(o.total_centavos), 0) -
@@ -58,7 +58,43 @@ export async function listAccounts(): Promise<DebtAccountSummary[]> {
             (SELECT COUNT(*) FROM ${TABLES.debtObligations} o
               WHERE o.debt_account_id = a.id) AS obligation_count,
             (SELECT MAX(o.obligation_date) FROM ${TABLES.debtObligations} o
-              WHERE o.debt_account_id = a.id) AS last_obligation_date
+              WHERE o.debt_account_id = a.id) AS last_obligation_date,
+            COALESCE((
+              SELECT SUM(MAX(0,
+                o.total_centavos - COALESCE((
+                  SELECT SUM(pa.amount_centavos)
+                    FROM ${TABLES.paymentAllocations} pa
+                   WHERE pa.obligation_id = o.id
+                ), 0)
+              ))
+                FROM ${TABLES.debtObligations} o
+               WHERE o.debt_account_id = a.id
+                 AND o.due_date IS NOT NULL
+                 AND date(o.due_date) < date('now', 'localtime')
+            ), 0) AS overdue_centavos,
+            (SELECT MIN(o.due_date) FROM ${TABLES.debtObligations} o
+              WHERE o.debt_account_id = a.id
+                AND o.due_date IS NOT NULL
+                AND MAX(0, o.total_centavos - COALESCE((
+                  SELECT SUM(pa.amount_centavos)
+                    FROM ${TABLES.paymentAllocations} pa
+                   WHERE pa.obligation_id = o.id
+                ), 0)) > 0) AS next_due_date,
+            (SELECT MIN(o.obligation_date) FROM ${TABLES.debtObligations} o
+              WHERE o.debt_account_id = a.id
+                AND MAX(0, o.total_centavos - COALESCE((
+                  SELECT SUM(pa.amount_centavos)
+                    FROM ${TABLES.paymentAllocations} pa
+                   WHERE pa.obligation_id = o.id
+                ), 0)) > 0) AS oldest_unpaid_date,
+            MAX(
+              COALESCE((SELECT MAX(o.obligation_date)
+                          FROM ${TABLES.debtObligations} o
+                         WHERE o.debt_account_id = a.id), ''),
+              COALESCE((SELECT MAX(p.payment_date)
+                          FROM ${TABLES.debtPayments} p
+                         WHERE p.debt_account_id = a.id), '')
+            ) AS last_activity_date
        FROM ${TABLES.debtAccounts} a
        INNER JOIN ${TABLES.customers} c ON c.id = a.customer_id
       ORDER BY outstanding_centavos DESC, c.first_name ASC, c.last_name ASC`

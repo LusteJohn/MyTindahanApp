@@ -4,12 +4,17 @@ export type DebtPaymentStrategy = 'OLDEST_FIRST' | 'BY_DATE' | 'BY_PRODUCT';
 export interface DebtAccountSummary {
   id: number;
   customer_id: number;
+  customer_code: string;
   first_name: string;
   last_name: string;
   contact_number: string | null;
   outstanding_centavos: number;
   obligation_count: number;
   last_obligation_date: string | null;
+  overdue_centavos: number;
+  next_due_date: string | null;
+  oldest_unpaid_date: string | null;
+  last_activity_date: string | null;
 }
 
 export interface DebtObligation {
