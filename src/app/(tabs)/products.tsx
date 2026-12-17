@@ -43,6 +43,7 @@ import type {
   InventoryMovement,
   MovementType,
 } from "@backend/models/InventoryMovement";
+import type { Category } from "@backend/models/Category";
 import type { Product } from "@backend/models/Product";
 import type { ProductWithDetails } from "@backend/models/relationships";
 import { routes } from "@backend/routes";
@@ -62,6 +63,7 @@ import { routes } from "@backend/routes";
  */
 
 type Tab = "products" | "movements";
+type CategoryFilter = "all" | "uncategorized" | number;
 
 let BRAND_PURPLE = StoreColors.primary;
 let BRAND_DARK = StoreColors.header;
@@ -112,6 +114,9 @@ export default function ProductsScreen() {
   const [search, setSearch] = useState("");
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [selectedCategory, setSelectedCategory] =
+    useState<CategoryFilter>("all");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,11 +132,17 @@ export default function ProductsScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const result = await routes.products.list();
-      if (result.ok) {
-        setProducts(result.data);
-      } else {
+      const [result, categoryResult] = await Promise.all([
+        routes.products.list(),
+        routes.categories.list(),
+      ]);
+      if (!result.ok) {
         setError(result.error);
+      } else if (!categoryResult.ok) {
+        setError(categoryResult.error);
+      } else {
+        setProducts(result.data);
+        setCategories(categoryResult.data);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -241,17 +252,29 @@ export default function ProductsScreen() {
           <View style={styles.flex}>
             {tab === "products" ? (
               <ProductsList
-                products={products.filter((product) =>
-                  product.product_name
+                products={products.filter((product) => {
+                  const matchesSearch = product.product_name
                     .toLowerCase()
-                    .includes(search.trim().toLowerCase()),
-                )}
+                    .includes(search.trim().toLowerCase());
+                  const matchesCategory =
+                    selectedCategory === "all" ||
+                    (selectedCategory === "uncategorized"
+                      ? product.category_id == null
+                      : product.category_id === selectedCategory);
+                  return matchesSearch && matchesCategory;
+                })}
                 onRefresh={() => {
                   setRefreshing(true);
                   load();
                 }}
                 refreshing={refreshing}
                 productCount={products.length}
+                categories={categories}
+                selectedCategory={selectedCategory}
+                showUncategorized={products.some(
+                  (product) => product.category_id == null,
+                )}
+                onCategoryChange={setSelectedCategory}
                 tab={tab}
                 onTabChange={setTab}
                 onEdit={openEditForm}
@@ -358,6 +381,10 @@ function ProductsList({
   onRefresh,
   refreshing,
   productCount,
+  categories,
+  selectedCategory,
+  showUncategorized,
+  onCategoryChange,
   tab,
   onTabChange,
   onEdit,
@@ -368,6 +395,10 @@ function ProductsList({
   onRefresh: () => void;
   refreshing: boolean;
   productCount: number;
+  categories: Category[];
+  selectedCategory: CategoryFilter;
+  showUncategorized: boolean;
+  onCategoryChange: (category: CategoryFilter) => void;
   tab: Tab;
   onTabChange: (tab: Tab) => void;
   onEdit: (p: Product) => void;
@@ -399,6 +430,84 @@ function ProductsList({
             tab={tab}
             onChange={onTabChange}
           />
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chips}
+            accessibilityLabel="Filter products by category"
+          >
+            <Pressable
+              onPress={() => onCategoryChange("all")}
+              accessibilityRole="button"
+              accessibilityState={{ selected: selectedCategory === "all" }}
+              style={[
+                styles.chip,
+                selectedCategory === "all" && styles.chipActive,
+              ]}
+            >
+              <ThemedText
+                type="small"
+                style={{
+                  color: selectedCategory === "all" ? "#FFFFFF" : MUTED,
+                  fontWeight: "600",
+                }}
+              >
+                All
+              </ThemedText>
+            </Pressable>
+            {categories.map((category) => (
+              <Pressable
+                key={category.id}
+                onPress={() => onCategoryChange(category.id)}
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: selectedCategory === category.id,
+                }}
+                style={[
+                  styles.chip,
+                  selectedCategory === category.id && styles.chipActive,
+                ]}
+              >
+                <ThemedText
+                  type="small"
+                  style={{
+                    color:
+                      selectedCategory === category.id ? "#FFFFFF" : MUTED,
+                    fontWeight: "600",
+                  }}
+                  translate={false}
+                >
+                  {category.category_name}
+                </ThemedText>
+              </Pressable>
+            ))}
+            {showUncategorized ? (
+              <Pressable
+                onPress={() => onCategoryChange("uncategorized")}
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: selectedCategory === "uncategorized",
+                }}
+                style={[
+                  styles.chip,
+                  selectedCategory === "uncategorized" && styles.chipActive,
+                ]}
+              >
+                <ThemedText
+                  type="small"
+                  style={{
+                    color:
+                      selectedCategory === "uncategorized"
+                        ? "#FFFFFF"
+                        : MUTED,
+                    fontWeight: "600",
+                  }}
+                >
+                  Uncategorized
+                </ThemedText>
+              </Pressable>
+            ) : null}
+          </ScrollView>
           <ThemedText type="smallBold" style={styles.sectionTitle}>
             On your shelves
           </ThemedText>
@@ -407,7 +516,9 @@ function ProductsList({
       ListEmptyComponent={
         <View style={styles.center}>
           <ThemedText type="small" style={{ color: MUTED }}>
-            No products yet. Tap the + button to add one.
+            {productCount === 0
+              ? "No products yet. Tap the + button to add one."
+              : "No products match this search or category."}
           </ThemedText>
         </View>
       }
