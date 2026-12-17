@@ -65,6 +65,26 @@ import type {
 
 type Tab = "customers" | "groups" | "utang";
 type CustomerManagementMode = "customers" | "utang";
+type DebtAccountFilter = "ALL" | "OWES" | "PAID" | "OVERDUE";
+type DebtAccountSort = "BALANCE" | "OLDEST" | "RECENT";
+
+interface PaymentAllocationPreview {
+  itemId: number;
+  productName: string;
+  referenceNumber: string;
+  obligationDate: string;
+  appliedCentavos: number;
+  remainingCentavos: number;
+}
+
+interface PaymentReceiptData {
+  paymentId: number;
+  paymentDate: string;
+  amountCentavos: number;
+  remarks: string | null;
+  allocations: PaymentAllocationPreview[];
+  remainingBalanceCentavos: number;
+}
 
 let BRAND_PURPLE = StoreColors.primary;
 let BRAND_DARK = StoreColors.header;
@@ -117,6 +137,7 @@ export function CustomerManagementScreen({
     mode === "utang" ? "utang" : "customers",
   );
   const [search, setSearch] = useState("");
+  const [utangSearch, setUtangSearch] = useState("");
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [groups, setGroups] = useState<CustomerGroup[]>([]);
@@ -290,6 +311,8 @@ export function CustomerManagementScreen({
               <UtangTab
                 debtAccounts={debtAccounts}
                 customers={customers}
+                search={utangSearch}
+                onSearch={setUtangSearch}
                 refreshing={refreshing}
                 onRefresh={reload}
                 onAdd={() => router.push("/product-utang")}
@@ -417,7 +440,6 @@ export function CustomerManagementScreen({
         customer={payCustomer}
         onClose={() => setPayCustomer(null)}
         onPaid={() => {
-          setPayCustomer(null);
           load();
         }}
       />
@@ -482,6 +504,8 @@ function PillButton({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
       style={[styles.pill, active && styles.pillActive]}
     >
       <ThemedText
@@ -968,6 +992,8 @@ function GroupsTab({
 function UtangTab({
   debtAccounts,
   customers,
+  search,
+  onSearch,
   refreshing,
   onRefresh,
   onAdd,
@@ -977,6 +1003,8 @@ function UtangTab({
 }: {
   debtAccounts: DebtAccountSummary[];
   customers: Customer[];
+  search: string;
+  onSearch: (value: string) => void;
   refreshing: boolean;
   onRefresh: () => void;
   onAdd: () => void;
@@ -985,14 +1013,57 @@ function UtangTab({
   onDetails: (customerId: number) => void;
 }) {
   const { language } = useAppLanguage();
+  const [accountFilter, setAccountFilter] =
+    useState<DebtAccountFilter>("ALL");
+  const [accountSort, setAccountSort] =
+    useState<DebtAccountSort>("BALANCE");
   const totalOutstanding = debtAccounts.reduce(
     (total, account) => total + account.outstanding_centavos,
     0,
   );
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const visibleAccounts = debtAccounts
+    .filter((account) => {
+      const matchesSearch =
+        !normalizedSearch ||
+        `${account.first_name} ${account.last_name} ${account.customer_code} ${account.contact_number ?? ""}`
+          .toLocaleLowerCase()
+          .includes(normalizedSearch);
+      const isOverdue = account.overdue_centavos > 0;
+      const matchesFilter =
+        accountFilter === "ALL" ||
+        (accountFilter === "OWES" && account.outstanding_centavos > 0) ||
+        (accountFilter === "PAID" && account.outstanding_centavos === 0) ||
+        (accountFilter === "OVERDUE" && isOverdue);
+      return matchesSearch && matchesFilter;
+    })
+    .sort((first, second) => {
+      if (accountSort === "BALANCE") {
+        return second.outstanding_centavos - first.outstanding_centavos;
+      }
+      const firstDate =
+        accountSort === "OLDEST"
+          ? first.oldest_unpaid_date
+          : first.last_activity_date;
+      const secondDate =
+        accountSort === "OLDEST"
+          ? second.oldest_unpaid_date
+          : second.last_activity_date;
+      if (!firstDate && secondDate) return 1;
+      if (firstDate && !secondDate) return -1;
+      if (firstDate && secondDate) {
+        return accountSort === "OLDEST"
+          ? firstDate.localeCompare(secondDate)
+          : secondDate.localeCompare(firstDate);
+      }
+      return `${first.first_name} ${first.last_name}`.localeCompare(
+        `${second.first_name} ${second.last_name}`,
+      );
+    });
 
   return (
     <FlatList
-      data={debtAccounts}
+      data={visibleAccounts}
       keyExtractor={(item) => String(item.id)}
       contentContainerStyle={styles.listContent}
       refreshing={refreshing}
@@ -1081,23 +1152,100 @@ function UtangTab({
               </ThemedText>
             </Pressable>
           </View>
+          <View style={styles.searchWrap}>
+            <View style={styles.searchBox}>
+              <ThemedText style={styles.searchIcon}>⌕</ThemedText>
+              <TextInput
+                style={styles.searchInput}
+                value={search}
+                onChangeText={onSearch}
+                placeholder="Search name, code, or phone"
+                accessibilityLabel={translateText(
+                  "Search name, code, or phone",
+                  language,
+                )}
+                placeholderTextColor={MUTED}
+                returnKeyType="search"
+              />
+            </View>
+          </View>
+          <ThemedText type="smallBold" style={styles.filterLabel}>
+            Filter accounts
+          </ThemedText>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+          >
+            {([
+              ["ALL", "All"],
+              ["OWES", "Owes"],
+              ["PAID", "Paid"],
+              ["OVERDUE", "Overdue"],
+            ] as const).map(([value, label]) => (
+              <PillButton
+                key={value}
+                label={label}
+                active={accountFilter === value}
+                onPress={() => setAccountFilter(value)}
+              />
+            ))}
+          </ScrollView>
+          <View style={styles.sortRow}>
+            <ThemedText type="smallBold" style={styles.filterLabel}>
+              Sort by
+            </ThemedText>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsRow}
+            >
+              {([
+                ["BALANCE", "Largest balance"],
+                ["OLDEST", "Oldest debt"],
+                ["RECENT", "Recent activity"],
+              ] as const).map(([value, label]) => (
+                <PillButton
+                  key={value}
+                  label={label}
+                  active={accountSort === value}
+                  onPress={() => setAccountSort(value)}
+                />
+              ))}
+            </ScrollView>
+          </View>
         </View>
       }
       ListEmptyComponent={
         <View style={styles.debtEmptyCard}>
           <ThemedText type="smallBold" style={styles.debtEmptyTitle}>
-            No customer debts recorded yet
+            {debtAccounts.length === 0
+              ? "No customer debts recorded yet"
+              : "No debt accounts match these filters"}
           </ThemedText>
           <ThemedText type="small" style={styles.debtEmptyText}>
-            Use either action above to record a product utang or an existing
-            balance.
+            {debtAccounts.length === 0
+              ? "Use either action above to record a product utang or an existing balance."
+              : "Try another search or filter to see more accounts."}
           </ThemedText>
+          {debtAccounts.length > 0 ? (
+            <Pressable
+              onPress={() => {
+                onSearch("");
+                setAccountFilter("ALL");
+              }}
+              style={styles.retryButton}
+            >
+              <ThemedText type="linkPrimary">Clear search and filters</ThemedText>
+            </Pressable>
+          ) : null}
         </View>
       }
       renderItem={({ item }) => {
         const customer = customers.find((c) => c.id === item.customer_id);
         if (!customer) return null;
         const hasBalance = item.outstanding_centavos > 0;
+        const isOverdue = item.overdue_centavos > 0;
         return (
           <View style={styles.debtAccountCard}>
             <View style={styles.debtAccountSummary}>
@@ -1115,6 +1263,13 @@ function UtangTab({
                 >
                   {customer.first_name} {customer.last_name}
                 </ThemedText>
+                {item.customer_code || customer.contact_number ? (
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    {[item.customer_code, customer.contact_number]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </ThemedText>
+                ) : null}
                 <ThemedText type="small" style={{ color: MUTED }}>
                   {translateText(
                     `${item.obligation_count} ${
@@ -1129,16 +1284,38 @@ function UtangTab({
                 <ThemedText type="smallBold" style={{ color: INK }}>
                   Balance: {formatPesos(item.outstanding_centavos)}
                 </ThemedText>
+                {isOverdue ? (
+                  <ThemedText type="smallBold" style={{ color: RED }}>
+                    {translateText("Overdue:", language)}{" "}
+                    {formatPesos(item.overdue_centavos)}
+                  </ThemedText>
+                ) : item.next_due_date && hasBalance ? (
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    {translateText("Next due:", language)}{" "}
+                    {formatDate(item.next_due_date, language)}
+                  </ThemedText>
+                ) : null}
               </View>
               <View
                 style={[
                   styles.stockPill,
-                  { backgroundColor: hasBalance ? AMBER_BG : GREEN_BG },
+                  {
+                    backgroundColor: isOverdue
+                      ? RED_BG
+                      : hasBalance
+                        ? AMBER_BG
+                        : GREEN_BG,
+                  },
                 ]}>
                 <ThemedText
                   type="smallBold"
-                  style={{ color: hasBalance ? AMBER : GREEN }}>
-                  {hasBalance ? "OWES" : "PAID"}
+                  style={{
+                    color: isOverdue ? RED : hasBalance ? AMBER : GREEN,
+                  }}>
+                  {translateText(
+                    isOverdue ? "Overdue" : hasBalance ? "Owes" : "Paid",
+                    language,
+                  )}
                 </ThemedText>
               </View>
             </View>
@@ -1383,7 +1560,7 @@ function CustomerFormModal({
                         style={{
                           color: selected ? BRAND_PURPLE : MUTED,
                         }}
-                      >
+                        translate={false}>
                         {option.label}
                       </ThemedText>
                     </Pressable>
@@ -1878,6 +2055,11 @@ function PaymentModal({
   const [ledger, setLedger] = useState<DebtCustomerLedger | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ledgerReloadToken, setLedgerReloadToken] = useState(0);
+  const [paymentReceipt, setPaymentReceipt] =
+    useState<PaymentReceiptData | null>(null);
+  const [exportingReceipt, setExportingReceipt] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
   const customerId = customer?.id;
 
   useEffect(() => {
@@ -1898,7 +2080,7 @@ function PaymentModal({
     return () => {
       active = false;
     };
-  }, [customerId, visible]);
+  }, [customerId, ledgerReloadToken, visible]);
 
   const [wasVisible, setWasVisible] = useState(false);
   if (visible && !wasVisible) {
@@ -1909,26 +2091,66 @@ function PaymentModal({
     setTargetObligationId(null);
     setTargetItemId(null);
     setError(null);
+    setPaymentReceipt(null);
+    setReceiptError(null);
   } else if (!visible && wasVisible) {
     setWasVisible(false);
   }
 
   const currentLedger =
     ledger?.customer_id === customer?.id ? ledger : null;
+  const paymentAmountCentavos = Math.round(Number(amount) * 100);
+  const allocationPreview = currentLedger
+    ? getPaymentAllocationPreview(
+        currentLedger,
+        paymentAmountCentavos,
+        strategy,
+        targetObligationId,
+        targetItemId,
+      )
+    : [];
+  const quickAmountOptions = currentLedger
+    ? getQuickPaymentAmounts(currentLedger.outstanding_centavos)
+    : [];
+  const canRecordPayment =
+    currentLedger != null &&
+    paymentAmountCentavos > 0 &&
+    paymentAmountCentavos <= currentLedger.outstanding_centavos &&
+    allocationPreview.reduce(
+      (total, item) => total + item.appliedCentavos,
+      0,
+    ) === paymentAmountCentavos;
 
   async function handlePay() {
     setError(null);
     if (!customer || !currentLedger) return;
     const value = Math.round(Number(amount) * 100);
     if (isNaN(value) || value <= 0) return setError("Enter a valid amount");
+    if (value > currentLedger.outstanding_centavos) {
+      return setError("Payment exceeds the remaining balance");
+    }
     if (strategy === "BY_DATE" && targetObligationId == null) {
       return setError("Choose the debt date to apply this payment to");
     }
     if (strategy === "BY_PRODUCT" && targetItemId == null) {
       return setError("Choose the product to pay first");
     }
+    const preview = getPaymentAllocationPreview(
+      currentLedger,
+      value,
+      strategy,
+      targetObligationId,
+      targetItemId,
+    );
+    if (
+      preview.reduce((total, item) => total + item.appliedCentavos, 0) !==
+      value
+    ) {
+      return setError("Unable to preview this payment allocation");
+    }
     setSaving(true);
     try {
+      const paymentDate = new Date().toISOString();
       const res = await routes.debtLedger.pay({
         customer_id: customer.id,
         amount_centavos: value,
@@ -1937,6 +2159,7 @@ function PaymentModal({
           strategy === "BY_DATE" ? targetObligationId ?? undefined : undefined,
         target_item_id:
           strategy === "BY_PRODUCT" ? targetItemId ?? undefined : undefined,
+        payment_date: paymentDate,
         remarks: remarks.trim() || null,
       });
       if (!res.ok) {
@@ -1944,11 +2167,47 @@ function PaymentModal({
         setSaving(false);
         return;
       }
+      setPaymentReceipt({
+        paymentId: res.data,
+        paymentDate,
+        amountCentavos: value,
+        remarks: remarks.trim() || null,
+        allocations: preview,
+        remainingBalanceCentavos:
+          currentLedger.outstanding_centavos - value,
+      });
+      setAmount("");
+      setRemarks("");
+      setLedgerReloadToken((token) => token + 1);
       onPaid();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function exportPaymentReceipt() {
+    if (!customer || !paymentReceipt) return;
+    setExportingReceipt(true);
+    setReceiptError(null);
+    try {
+      const report = buildPaymentReceiptReport(
+        customer,
+        paymentReceipt,
+        language,
+      );
+      await printAndSharePdf(
+        report.html,
+        report.height,
+        "Share payment receipt",
+      );
+    } catch (caught) {
+      setReceiptError(
+        caught instanceof Error ? caught.message : String(caught),
+      );
+    } finally {
+      setExportingReceipt(false);
     }
   }
 
@@ -1971,14 +2230,93 @@ function PaymentModal({
               <>
                 <View style={styles.balanceCard}>
                   <ThemedText type="small" style={{ color: MUTED }}>
-                    Total outstanding
+                    Account balance · all history
                   </ThemedText>
                   <ThemedText style={styles.balanceValue}>
                     {formatPesos(currentLedger.outstanding_centavos)}
                   </ThemedText>
                 </View>
 
-                {currentLedger.outstanding_centavos > 0 ? (
+                {paymentReceipt ? (
+                  <View style={styles.paymentReceiptCard}>
+                    <ThemedText type="smallBold" style={styles.paymentReceiptTitle}>
+                      Payment recorded
+                    </ThemedText>
+                    <ThemedText type="small" style={{ color: MUTED }}>
+                      Receipt #{paymentReceipt.paymentId} ·{" "}
+                      {formatDateTime(paymentReceipt.paymentDate, language)}
+                    </ThemedText>
+                    <View style={styles.paymentReceiptTotal}>
+                      <ThemedText type="smallBold" style={{ color: INK }}>
+                        Amount received
+                      </ThemedText>
+                      <ThemedText type="smallBold" style={{ color: GREEN }}>
+                        {formatPesos(paymentReceipt.amountCentavos)}
+                      </ThemedText>
+                    </View>
+                    {paymentReceipt.allocations.map((allocation) => (
+                      <View key={allocation.itemId} style={styles.paymentPreviewRow}>
+                        <View style={styles.flex}>
+                          <ThemedText
+                            type="smallBold"
+                            style={styles.productName}
+                            numberOfLines={1}
+                            translate={false}>
+                            {allocation.productName}
+                          </ThemedText>
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            {allocation.referenceNumber} ·{" "}
+                            {formatDate(allocation.obligationDate, language)}
+                            {" · "}
+                            {translateText("Left", language)}{" "}
+                            {formatPesos(allocation.remainingCentavos)}
+                          </ThemedText>
+                        </View>
+                        <ThemedText type="smallBold" style={{ color: INK }}>
+                          {formatPesos(allocation.appliedCentavos)}
+                        </ThemedText>
+                      </View>
+                    ))}
+                    <View style={styles.paymentReceiptTotal}>
+                      <ThemedText type="smallBold" style={{ color: INK }}>
+                        Balance after payment
+                      </ThemedText>
+                      <ThemedText type="smallBold" style={{ color: INK }}>
+                        {formatPesos(
+                          paymentReceipt.remainingBalanceCentavos,
+                        )}
+                      </ThemedText>
+                    </View>
+                    {paymentReceipt.remarks ? (
+                      <ThemedText type="small" style={{ color: MUTED }}>
+                        Note: {paymentReceipt.remarks}
+                      </ThemedText>
+                    ) : null}
+                    {receiptError ? (
+                      <ThemedText type="small" style={styles.errorText}>
+                        Could not export receipt: {receiptError}
+                      </ThemedText>
+                    ) : null}
+                    <Pressable
+                      onPress={exportPaymentReceipt}
+                      disabled={exportingReceipt}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.receiptExportButton,
+                        pressed && !exportingReceipt && styles.pressed,
+                      ]}>
+                      {exportingReceipt ? (
+                        <ActivityIndicator color="#FFFFFF" />
+                      ) : (
+                        <ThemedText
+                          type="smallBold"
+                          style={{ color: "#FFFFFF" }}>
+                          Export payment receipt PDF
+                        </ThemedText>
+                      )}
+                    </Pressable>
+                  </View>
+                ) : currentLedger.outstanding_centavos > 0 ? (
                   <>
                     <Field label="Payment allocation">
                       <View style={styles.allocationModes}>
@@ -2107,6 +2445,124 @@ function PaymentModal({
                         keyboardType="decimal-pad"
                       />
                     </Field>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.chipsRow}>
+                      {quickAmountOptions.map((option) => (
+                        <Pressable
+                          key={option.label}
+                          onPress={() =>
+                            setAmount((option.amountCentavos / 100).toFixed(2))
+                          }
+                          accessibilityRole="button"
+                          accessibilityState={{
+                            selected:
+                              paymentAmountCentavos ===
+                              option.amountCentavos,
+                          }}
+                          style={[
+                            styles.chip,
+                            paymentAmountCentavos ===
+                              option.amountCentavos && styles.chipActive,
+                          ]}>
+                          <ThemedText
+                            type="small"
+                            style={{
+                              color:
+                                paymentAmountCentavos ===
+                                option.amountCentavos
+                                  ? "#FFFFFF"
+                                  : INK,
+                              fontWeight: "600",
+                            }}
+                            translate={false}>
+                            {translateText(option.label, language)}
+                            {option.showAmount
+                              ? ` · ${formatPesos(option.amountCentavos)}`
+                              : ""}
+                          </ThemedText>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                    {paymentAmountCentavos > 0 ? (
+                      paymentAmountCentavos >
+                      currentLedger.outstanding_centavos ? (
+                        <ThemedText
+                          type="small"
+                          style={{ color: RED }}>
+                          Payment exceeds the remaining balance.
+                        </ThemedText>
+                      ) : allocationPreview.length > 0 ? (
+                        <View style={styles.paymentPreviewCard}>
+                          <ThemedText
+                            type="smallBold"
+                            style={styles.paymentReceiptTitle}>
+                            Allocation preview
+                          </ThemedText>
+                          {allocationPreview.map((allocation) => (
+                            <View
+                              key={allocation.itemId}
+                              style={styles.paymentPreviewRow}>
+                              <View style={styles.flex}>
+                                <ThemedText
+                                  type="smallBold"
+                                  style={styles.productName}
+                                  numberOfLines={1}
+                                  translate={false}>
+                                  {allocation.productName}
+                                </ThemedText>
+                                <ThemedText
+                                  type="small"
+                                  style={{ color: MUTED }}>
+                                  {allocation.referenceNumber} ·{" "}
+                                  {formatDate(
+                                    allocation.obligationDate,
+                                    language,
+                                  )}
+                                </ThemedText>
+                              </View>
+                              <View style={styles.paymentAllocationAmounts}>
+                                <ThemedText
+                                  type="smallBold"
+                                  style={{ color: GREEN }}>
+                                  -{formatPesos(allocation.appliedCentavos)}
+                                </ThemedText>
+                                <ThemedText
+                                  type="small"
+                                  style={{ color: MUTED }}>
+                                  {translateText("Left", language)}{" "}
+                                  {formatPesos(
+                                    allocation.remainingCentavos,
+                                  )}
+                                </ThemedText>
+                              </View>
+                            </View>
+                          ))}
+                          <View style={styles.paymentReceiptTotal}>
+                            <ThemedText
+                              type="smallBold"
+                              style={{ color: INK }}>
+                              Balance after payment
+                            </ThemedText>
+                            <ThemedText
+                              type="smallBold"
+                              style={{ color: INK }}>
+                              {formatPesos(
+                                currentLedger.outstanding_centavos -
+                                  paymentAmountCentavos,
+                              )}
+                            </ThemedText>
+                          </View>
+                        </View>
+                      ) : (
+                        <ThemedText
+                          type="small"
+                          style={{ color: MUTED }}>
+                          Choose an allocation target to preview this payment.
+                        </ThemedText>
+                      )
+                    ) : null}
                     <Field label="Note (optional)">
                       <TextInput
                         style={inputStyle(theme)}
@@ -2161,39 +2617,56 @@ function PaymentModal({
             ) : null}
           </ScrollView>
 
-          <View style={styles.modalFooter}>
-            <Pressable
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.footerButton,
-                styles.footerButtonOutline,
-                pressed && styles.pressed,
-              ]}>
-              <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
-                Cancel
-              </ThemedText>
-            </Pressable>
-            <Pressable
-              onPress={handlePay}
-              disabled={
-                saving ||
-                !currentLedger ||
-                currentLedger.outstanding_centavos === 0
-              }
-              style={({ pressed }) => [
-                styles.footerButton,
-                { backgroundColor: BRAND_PURPLE },
-                (pressed || saving) && styles.pressed,
-              ]}>
-              {saving ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
+          {paymentReceipt ? (
+            <View style={styles.modalFooter}>
+              <Pressable
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.footerButton,
+                  { backgroundColor: BRAND_PURPLE },
+                  pressed && styles.pressed,
+                ]}>
                 <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
-                  Record payment
+                  Done
                 </ThemedText>
-              )}
-            </Pressable>
-          </View>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.modalFooter}>
+              <Pressable
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.footerButton,
+                  styles.footerButtonOutline,
+                  pressed && styles.pressed,
+                ]}>
+                <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                  Cancel
+                </ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={handlePay}
+                disabled={
+                  saving ||
+                  !canRecordPayment ||
+                  currentLedger?.outstanding_centavos === 0
+                }
+                style={({ pressed }) => [
+                  styles.footerButton,
+                  { backgroundColor: BRAND_PURPLE },
+                  (pressed || saving) && styles.pressed,
+                  !canRecordPayment && styles.disabledButton,
+                ]}>
+                {saving ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
+                    Record payment
+                  </ThemedText>
+                )}
+              </Pressable>
+            </View>
+          )}
         </SafeAreaView>
       </ThemedView>
     </Modal>
@@ -2215,7 +2688,7 @@ function DebtDetailsModal({
   const [ledger, setLedger] = useState<DebtCustomerLedger | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState("all");
   const customerId = customer?.id;
 
   useEffect(() => {
@@ -2255,17 +2728,22 @@ function DebtDetailsModal({
       ].sort((first, second) => second.localeCompare(first))
     : [];
   const activeDate =
-    selectedDate && dateOptions.includes(selectedDate)
-      ? selectedDate
-      : (dateOptions[0] ?? null);
+    selectedDate === "all" || !dateOptions.includes(selectedDate)
+      ? "all"
+      : selectedDate;
   const visibleObligations =
-    currentLedger?.obligations.filter(
-      (obligation) => getDateKey(obligation.obligation_date) === activeDate,
-    ) ?? [];
+    activeDate === "all"
+      ? (currentLedger?.obligations ?? [])
+      : (currentLedger?.obligations.filter(
+          (obligation) =>
+            getDateKey(obligation.obligation_date) === activeDate,
+        ) ?? []);
   const visiblePayments =
-    currentLedger?.payments.filter(
-      (payment) => getDateKey(payment.payment_date) === activeDate,
-    ) ?? [];
+    activeDate === "all"
+      ? (currentLedger?.payments ?? [])
+      : (currentLedger?.payments.filter(
+          (payment) => getDateKey(payment.payment_date) === activeDate,
+        ) ?? []);
 
   async function exportReport() {
     if (!customer || !currentLedger) return;
@@ -2273,36 +2751,12 @@ function DebtDetailsModal({
     setExporting(true);
     setExportError(null);
     try {
-      if (
-        Platform.OS !== "web" &&
-        (!requireOptionalNativeModule("ExpoPrint") ||
-          !requireOptionalNativeModule("ExpoSharing"))
-      ) {
-        throw new Error(
-          "PDF export needs a rebuilt app. Rebuild and reinstall the development app, then try again.",
-        );
-      }
-
-      const Print = await import("expo-print");
       const report = buildUtangReport(customer, currentLedger, language);
-      const { uri } = await Print.printToFileAsync({
-        html: report.html,
-        width: 226,
-        height: report.height,
-      });
-
-      if (Platform.OS !== "web") {
-        const Sharing = await import("expo-sharing");
-        const available = await Sharing.isAvailableAsync();
-        if (!available) {
-          throw new Error("File sharing is not available on this device.");
-        }
-        await Sharing.shareAsync(uri, {
-          dialogTitle: "Export utang report",
-          mimeType: "application/pdf",
-          UTI: ".pdf",
-        });
-      }
+      await printAndSharePdf(
+        report.html,
+        report.height,
+        "Export full utang ledger",
+      );
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
       setExportError(
@@ -2325,12 +2779,29 @@ function DebtDetailsModal({
           {currentLedger && dateOptions.length > 0 ? (
             <View style={styles.dayFilterHeader}>
               <ThemedText type="smallBold" style={styles.dayFilterTitle}>
-                Filter by day
+                Activity shown · balance is for all history
               </ThemedText>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.chipsRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: activeDate === "all" }}
+                  onPress={() => setSelectedDate("all")}
+                  style={[
+                    styles.chip,
+                    activeDate === "all" && styles.chipActive,
+                  ]}>
+                  <ThemedText
+                    type="small"
+                    style={{
+                      color: activeDate === "all" ? "#FFFFFF" : INK,
+                      fontWeight: activeDate === "all" ? "700" : "500",
+                    }}>
+                    All history
+                  </ThemedText>
+                </Pressable>
                 {dateOptions.map((date) => {
                   const selected = activeDate === date;
                   return (
@@ -2362,7 +2833,7 @@ function DebtDetailsModal({
               <>
                 <View style={styles.balanceCard}>
                   <ThemedText type="small" style={{ color: MUTED }}>
-                    Total outstanding
+                    Account balance · all history
                   </ThemedText>
                   <ThemedText style={styles.balanceValue}>
                     {formatPesos(currentLedger.outstanding_centavos)}
@@ -2387,12 +2858,19 @@ function DebtDetailsModal({
                   <ThemedText
                     type="small"
                     style={{ color: MUTED }}>
-                    No utang records found for this day.
+                    {activeDate === "all"
+                      ? "No utang records found."
+                      : "No utang records found for this day."}
                   </ThemedText>
                 ) : (
                   visibleObligations.map((obligation) => {
                     const items = currentLedger.items.filter(
                       (item) => item.obligation_id === obligation.id,
+                    );
+                    const dueStatus = getObligationDueLabel(
+                      obligation.due_date,
+                      obligation.remaining_centavos,
+                      language,
                     );
 
                     return (
@@ -2423,6 +2901,20 @@ function DebtDetailsModal({
                         {obligation.description ? (
                           <ThemedText type="small" style={{ color: MUTED }}>
                             {obligation.description}
+                          </ThemedText>
+                        ) : null}
+                        {dueStatus ? (
+                          <ThemedText
+                            type="smallBold"
+                            style={{
+                              color:
+                                dueStatus.tone === "overdue"
+                                  ? RED
+                                  : dueStatus.tone === "soon"
+                                    ? AMBER
+                                    : MUTED,
+                            }}>
+                            {dueStatus.label}
                           </ThemedText>
                         ) : null}
                         {obligation.participants.length > 0 ? (
@@ -2507,7 +2999,9 @@ function DebtDetailsModal({
                 </ThemedText>
                 {visiblePayments.length === 0 ? (
                   <ThemedText type="small" style={{ color: MUTED }}>
-                    No payments recorded for this day.
+                    {activeDate === "all"
+                      ? "No payments recorded yet."
+                      : "No payments recorded for this day."}
                   </ThemedText>
                 ) : (
                   visiblePayments.map((payment) => (
@@ -2583,7 +3077,7 @@ function DebtDetailsModal({
                 <ThemedText
                   type="smallBold"
                   style={{ color: BRAND_PURPLE }}>
-                  Export PDF
+                  Export all-history PDF
                 </ThemedText>
               )}
             </Pressable>
@@ -2630,6 +3124,18 @@ function formatDate(value: string, language: "en" | "tl" = "en"): string {
   });
 }
 
+function formatDateTime(value: string, language: "en" | "tl"): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(language === "tl" ? "tl-PH" : "en-PH", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 function getDateKey(value: string): string {
   const dateParts = /^(\d{4}-\d{2}-\d{2})/.exec(value);
   const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
@@ -2643,18 +3149,273 @@ function getDateKey(value: string): string {
   return `${year}-${month}-${day}`;
 }
 
+function getQuickPaymentAmounts(outstandingCentavos: number) {
+  const candidates = [
+    {
+      label: "Pay full balance",
+      amountCentavos: outstandingCentavos,
+      showAmount: true,
+    },
+    {
+      label: "Half",
+      amountCentavos: Math.round(outstandingCentavos / 2),
+      showAmount: true,
+    },
+    ...[10000, 50000, 100000].map((amountCentavos) => ({
+      label: formatPesos(amountCentavos),
+      amountCentavos,
+      showAmount: false,
+    })),
+  ];
+  const seen = new Set<number>();
+  return candidates.filter(({ amountCentavos }) => {
+    if (
+      amountCentavos <= 0 ||
+      amountCentavos > outstandingCentavos ||
+      seen.has(amountCentavos)
+    ) {
+      return false;
+    }
+    seen.add(amountCentavos);
+    return true;
+  });
+}
+
+function getPaymentAllocationPreview(
+  ledger: DebtCustomerLedger,
+  amountCentavos: number,
+  strategy: DebtPaymentStrategy,
+  targetObligationId: number | null,
+  targetItemId: number | null,
+): PaymentAllocationPreview[] {
+  if (
+    !Number.isInteger(amountCentavos) ||
+    amountCentavos <= 0 ||
+    amountCentavos > ledger.outstanding_centavos
+  ) {
+    return [];
+  }
+
+  const payableItems = ledger.items
+    .filter((item) => item.remaining_centavos > 0)
+    .sort(
+      (first, second) =>
+        first.obligation_date.localeCompare(second.obligation_date) ||
+        first.obligation_id - second.obligation_id ||
+        first.id - second.id,
+    );
+  let prioritizedItems: typeof payableItems = [];
+
+  if (strategy === "BY_DATE") {
+    if (targetObligationId == null) return [];
+    prioritizedItems = payableItems.filter(
+      (item) => item.obligation_id === targetObligationId,
+    );
+  } else if (strategy === "BY_PRODUCT") {
+    if (targetItemId == null) return [];
+    prioritizedItems = payableItems.filter((item) => item.id === targetItemId);
+  }
+
+  if (
+    strategy !== "OLDEST_FIRST" &&
+    prioritizedItems.length === 0
+  ) {
+    return [];
+  }
+
+  const priorityIds = new Set(prioritizedItems.map((item) => item.id));
+  const orderedItems = [
+    ...prioritizedItems,
+    ...payableItems.filter((item) => !priorityIds.has(item.id)),
+  ];
+  let remainingPayment = amountCentavos;
+  const preview: PaymentAllocationPreview[] = [];
+
+  for (const item of orderedItems) {
+    if (remainingPayment === 0) break;
+    const appliedCentavos = Math.min(
+      remainingPayment,
+      item.remaining_centavos,
+    );
+    if (appliedCentavos === 0) continue;
+    preview.push({
+      itemId: item.id,
+      productName: item.product_name,
+      referenceNumber: item.reference_number,
+      obligationDate: item.obligation_date,
+      appliedCentavos,
+      remainingCentavos: item.remaining_centavos - appliedCentavos,
+    });
+    remainingPayment -= appliedCentavos;
+  }
+
+  return remainingPayment === 0 ? preview : [];
+}
+
+function getObligationDueLabel(
+  dueDate: string | null,
+  remainingCentavos: number,
+  language: "en" | "tl",
+): { label: string; tone: "overdue" | "soon" | "normal" } | null {
+  if (!dueDate) return null;
+
+  const dateLabel = formatDate(dueDate, language);
+  const duePrefix = translateText("Due:", language);
+  const dueKey = getDateKey(dueDate);
+  const today = new Date();
+  const todayKey = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
+  const dueTime = Date.parse(`${dueKey}T00:00:00Z`);
+  const todayTime = Date.parse(`${todayKey}T00:00:00Z`);
+  if (!Number.isFinite(dueTime) || !Number.isFinite(todayTime)) {
+    return { label: `${duePrefix} ${dateLabel}`, tone: "normal" };
+  }
+
+  const daysUntilDue = Math.round((dueTime - todayTime) / 86400000);
+  if (remainingCentavos <= 0) {
+    return {
+      label: `${duePrefix} ${dateLabel} · ${translateText("Paid", language)}`,
+      tone: "normal",
+    };
+  }
+  if (daysUntilDue < 0) {
+    return {
+      label: `${translateText("Overdue", language)} · ${duePrefix} ${dateLabel}`,
+      tone: "overdue",
+    };
+  }
+  if (daysUntilDue === 0) {
+    return {
+      label: `${translateText("Due today", language)} · ${dateLabel}`,
+      tone: "soon",
+    };
+  }
+  if (daysUntilDue <= 7) {
+    return {
+      label: `${translateText("Due soon", language)} · ${dateLabel}`,
+      tone: "soon",
+    };
+  }
+  return { label: `${duePrefix} ${dateLabel}`, tone: "normal" };
+}
+
+async function printAndSharePdf(
+  html: string,
+  height: number,
+  dialogTitle: string,
+) {
+  if (
+    Platform.OS !== "web" &&
+    (!requireOptionalNativeModule("ExpoPrint") ||
+      !requireOptionalNativeModule("ExpoSharing"))
+  ) {
+    throw new Error(
+      "PDF export needs a rebuilt app. Rebuild and reinstall the development app, then try again.",
+    );
+  }
+
+  // Keep native package evaluation behind the availability guard.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Print = require("expo-print") as typeof import("expo-print");
+  const { uri } = await Print.printToFileAsync({
+    html,
+    width: 226,
+    height,
+  });
+
+  if (Platform.OS === "web") return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Sharing = require("expo-sharing") as typeof import("expo-sharing");
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new Error("File sharing is not available on this device.");
+  }
+  await Sharing.shareAsync(uri, {
+    dialogTitle,
+    mimeType: "application/pdf",
+    UTI: ".pdf",
+  });
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildPaymentReceiptReport(
+  customer: Customer,
+  receipt: PaymentReceiptData,
+  language: "en" | "tl",
+): { html: string; height: number } {
+  const t = (value: string) => escapeHtml(translateText(value, language));
+  const allocations = receipt.allocations
+    .map(
+      (allocation) => `
+        <div class="item">
+          <div class="row"><strong>${escapeHtml(allocation.productName)}</strong><strong>${formatPesos(allocation.appliedCentavos)}</strong></div>
+          <div class="muted">${escapeHtml(allocation.referenceNumber)} · ${escapeHtml(formatDate(allocation.obligationDate, language))}</div>
+          <div class="muted">${t("Left")} ${formatPesos(allocation.remainingCentavos)}</div>
+        </div>`,
+    )
+    .join("");
+  const generatedAt = new Date().toLocaleString(
+    language === "tl" ? "tl-PH" : "en-PH",
+  );
+
+  return {
+    height: Math.max(600, (18 + receipt.allocations.length * 5) * 18),
+    html: `<!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <style>
+            @page { size: 80mm auto; margin: 0; }
+            * { box-sizing: border-box; }
+            body { width: 80mm; margin: 0; padding: 6mm 5mm; color: #17231d; font: 11px/1.45 "Courier New", monospace; }
+            h1 { margin: 0; font-size: 15px; letter-spacing: 1px; text-align: center; }
+            .center { text-align: center; }
+            .muted { color: #58665f; font-size: 10px; overflow-wrap: anywhere; }
+            .rule { margin: 10px 0; border-top: 1px dashed #58665f; }
+            .row { display: flex; justify-content: space-between; gap: 8px; }
+            .item { padding: 6px 0; border-bottom: 1px dashed #aab4ae; }
+            .footer { margin-top: 16px; text-align: center; }
+          </style>
+        </head>
+        <body>
+          <h1>${t("PAYMENT RECEIPT")}</h1>
+          <div class="center">${t("Customer payment")}</div>
+          <div class="rule"></div>
+          <div><strong>${escapeHtml(customer.first_name)} ${escapeHtml(customer.last_name)}</strong></div>
+          ${customer.contact_number ? `<div class="muted">${t("Contact:")} ${escapeHtml(customer.contact_number)}</div>` : ""}
+          <div class="muted">${t("Receipt")} #${receipt.paymentId}</div>
+          <div class="muted">${t("Date:")} ${escapeHtml(formatDateTime(receipt.paymentDate, language))}</div>
+          <div class="muted">${t("Generated:")} ${escapeHtml(generatedAt)}</div>
+          <div class="muted">${t("Date range:")} ${t("All history")}</div>
+          <div class="rule"></div>
+          <div class="row"><strong>${t("Amount received")}</strong><strong>${formatPesos(receipt.amountCentavos)}</strong></div>
+          <div class="rule"></div>
+          <strong>${t("Payment allocation")}</strong>
+          ${allocations}
+          ${receipt.remarks ? `<div class="item">${t("Note:")} ${escapeHtml(receipt.remarks)}</div>` : ""}
+          <div class="rule"></div>
+          <div class="row"><strong>${t("Balance after payment")}</strong><strong>${formatPesos(receipt.remainingBalanceCentavos)}</strong></div>
+          <div class="footer">${t("Keep this receipt for your records.")}</div>
+        </body>
+      </html>`,
+  };
+}
+
 function buildUtangReport(
   customer: Customer,
   ledger: DebtCustomerLedger,
   language: "en" | "tl",
 ): { html: string; height: number } {
-  const escapeHtml = (value: string) =>
-    value
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
   const t = (value: string) => escapeHtml(translateText(value, language));
   const wrappedLines = (value: string) => Math.max(1, Math.ceil(value.length / 30));
   const totalOwed = ledger.obligations.reduce(
@@ -2984,6 +3745,13 @@ const styles = createAdaptiveStyles({
     fontSize: 24,
     lineHeight: 28,
   },
+  filterLabel: {
+    color: MUTED,
+    marginHorizontal: 16,
+    marginTop: 6,
+    marginBottom: 6,
+  },
+  sortRow: { gap: 2, marginBottom: 8 },
   debtEmptyCard: {
     alignItems: "center",
     gap: 6,
@@ -3397,6 +4165,50 @@ const styles = createAdaptiveStyles({
     padding: 12,
     borderRadius: 14,
     backgroundColor: GREEN_BG,
+  },
+  paymentPreviewCard: {
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  paymentReceiptCard: {
+    gap: 9,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.outline,
+    backgroundColor: StoreColors.surface,
+  },
+  paymentReceiptTitle: { color: BRAND_PURPLE, fontSize: 14 },
+  paymentPreviewRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: StoreColors.line,
+  },
+  paymentAllocationAmounts: { alignItems: "flex-end", gap: 2 },
+  paymentReceiptTotal: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: StoreColors.line,
+  },
+  receiptExportButton: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: BRAND_PURPLE,
   },
   paymentHistoryRow: {
     flexDirection: "row",
