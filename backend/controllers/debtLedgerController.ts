@@ -12,6 +12,15 @@ import type {
 } from '../services/debtLedgerService';
 import { fail, run, type ControllerResult } from './result';
 
+function isValidDateOnly(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return (
+    Number.isFinite(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
 export async function listDebtAccounts(): Promise<
   ControllerResult<DebtAccountSummary[]>
 > {
@@ -42,6 +51,18 @@ export async function createDebt(
       input.opening_balance_centavos < 0)
   ) {
     return fail('Existing balance must be a non-negative amount in centavos');
+  }
+  if (
+    input.obligation_date != null &&
+    !isValidDateOnly(input.obligation_date.trim())
+  ) {
+    return fail('Debt date must use a valid YYYY-MM-DD date');
+  }
+  if ((input.source_reference?.length ?? 0) > 100) {
+    return fail('Source/reference cannot exceed 100 characters');
+  }
+  if ((input.description?.length ?? 0) > 280) {
+    return fail('Debt note cannot exceed 280 characters');
   }
   const items = input.items ?? [];
   if (
@@ -106,6 +127,12 @@ export async function recordDebtPayment(
   }
   if (!Number.isInteger(input.amount_centavos) || input.amount_centavos <= 0) {
     return fail('Payment must be greater than ₱0.00');
+  }
+  if ((input.external_reference?.length ?? 0) > 100) {
+    return fail('Payment reference cannot exceed 100 characters');
+  }
+  if ((input.remarks?.length ?? 0) > 280) {
+    return fail('Payment note cannot exceed 280 characters');
   }
   if (
     input.strategy === 'BY_DATE' &&
