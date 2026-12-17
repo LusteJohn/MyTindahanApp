@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Image, Pressable, ScrollView, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { StoreHeader } from '@/components/store-header';
@@ -15,25 +15,25 @@ import { useTheme } from '@/hooks/use-theme';
 
 const SHORTCUTS = [
   {
-    icon: '🥬',
+    image: require('@/assets/images/product_stock.png'),
     title: 'Products & stock',
     subtitle: 'Keep shelves fresh and inventory up to date.',
     route: '/products',
   },
   {
-    icon: '🧑‍🤝‍🧑',
+    image: require('@/assets/images/customer_credit.png'),
     title: 'Customers & credit',
     subtitle: 'Look after your regulars and track balances.',
     route: '/customers',
   },
   {
-    icon: '📦',
+    image: require('@/assets/images/supplies_order.png'),
     title: 'Suppliers & orders',
     subtitle: 'Manage suppliers and incoming stock.',
     route: '/manage',
   },
   {
-    icon: '🧾',
+    image: require('@/assets/images/sale_&_staff.png'),
     title: 'Sales & staff',
     subtitle: 'Review sales and manage your store team.',
     route: '/manage',
@@ -89,7 +89,12 @@ export default function ExploreScreen() {
                 pressed && styles.pressed,
               ]}>
               <View style={styles.iconBox}>
-                <ThemedText style={styles.icon}>{item.icon}</ThemedText>
+                <Image
+                  source={item.image}
+                  style={styles.icon}
+                  resizeMode="contain"
+                  accessibilityIgnoresInvertColors
+                />
               </View>
               <ThemedText type="smallBold" style={styles.shortcutTitle}>
                 {item.title}
@@ -266,15 +271,16 @@ const styles = createAdaptiveStyles({
   },
   pressed: { opacity: 0.78 },
   iconBox: {
-    width: 44,
-    height: 44,
+    width: 82,
+    height: 82,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
-    borderRadius: 15,
+    borderRadius: 16,
     backgroundColor: StoreColors.pale,
+    overflow: 'hidden',
   },
-  icon: { fontSize: 23 },
+  icon: { width: '100%', height: '100%' },
   shortcutTitle: { color: StoreColors.ink, fontSize: 13 },
   shortcutSubtitle: { flex: 1, color: StoreColors.muted, fontSize: 11 },
   shortcutLink: { marginTop: 10, color: StoreColors.primary, fontSize: 12 },
