@@ -25,6 +25,8 @@ export interface DebtObligation {
   debt_type: DebtType;
   group_id: number | null;
   description: string | null;
+  source_reference: string | null;
+  obligation_kind: 'PURCHASE' | 'OPENING_BALANCE';
   obligation_date: string;
   due_date: string | null;
   total_centavos: number;
@@ -55,6 +57,7 @@ export interface DebtPaymentHistory {
   id: number;
   amount_centavos: number;
   payment_date: string;
+  external_reference: string | null;
   remarks: string | null;
   allocation_summary: string | null;
 }

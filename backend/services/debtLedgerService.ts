@@ -14,6 +14,8 @@ export interface CreateDebtInput {
   debt_type: 'INDIVIDUAL' | 'COMMON';
   group_id?: number | null;
   description?: string | null;
+  source_reference?: string | null;
+  obligation_date?: string;
   items?: { product_id: number; quantity: number }[];
   opening_balance_centavos?: number;
   created_by?: number | null;
@@ -26,6 +28,7 @@ export interface RecordDebtPaymentInput {
   target_obligation_id?: number;
   target_item_id?: number;
   payment_date?: string;
+  external_reference?: string | null;
   remarks?: string | null;
   recorded_by?: number | null;
 }
@@ -88,7 +91,7 @@ export async function listAccounts(): Promise<DebtAccountSummary[]> {
                    WHERE pa.obligation_id = o.id
                 ), 0)) > 0) AS oldest_unpaid_date,
             MAX(
-              COALESCE((SELECT MAX(o.obligation_date)
+              COALESCE((SELECT MAX(o.created_at)
                           FROM ${TABLES.debtObligations} o
                          WHERE o.debt_account_id = a.id), ''),
               COALESCE((SELECT MAX(p.payment_date)
@@ -180,6 +183,7 @@ export async function findLedger(customerId: number): Promise<DebtCustomerLedger
 
   const payments = await db.getAllAsync<DebtPaymentHistory>(
     `SELECT p.id, p.amount_centavos, p.payment_date, p.remarks,
+            p.external_reference,
             (
               SELECT GROUP_CONCAT(
                 i.product_name || ' ₱' ||
@@ -278,7 +282,7 @@ export async function createObligation(input: CreateDebtInput): Promise<number> 
     if (openingBalance > 0) {
       selectedProducts.push({
         productId: null,
-        productName: input.description?.trim() || 'Opening balance',
+        productName: 'Opening balance',
         quantity: 1,
         unitPriceCentavos: openingBalance,
         lineTotalCentavos: openingBalance,
@@ -291,18 +295,24 @@ export async function createObligation(input: CreateDebtInput): Promise<number> 
     );
     const draftReference =
       `DRAFT-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const obligationKind =
+      requestedItems.length === 0 && openingBalance > 0
+        ? 'OPENING_BALANCE'
+        : 'PURCHASE';
     const obligationResult = await db.runAsync(
       `INSERT INTO ${TABLES.debtObligations}
          (debt_account_id, reference_number, debt_type, group_id, description,
-          obligation_date, total_centavos, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          source_reference, obligation_kind, obligation_date, total_centavos, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         account.id,
         draftReference,
         input.debt_type,
         input.debt_type === 'COMMON' ? input.group_id ?? null : null,
-        input.description ?? null,
-        new Date().toISOString(),
+        input.description?.trim() || null,
+        input.source_reference?.trim() || null,
+        obligationKind,
+        input.obligation_date?.trim() || new Date().toISOString(),
         totalCentavos,
         input.created_by ?? null,
       ]
@@ -470,12 +480,14 @@ export async function recordPayment(
 
     const result = await db.runAsync(
       `INSERT INTO ${TABLES.debtPayments}
-         (debt_account_id, amount_centavos, payment_date, remarks, recorded_by)
-       VALUES (?, ?, ?, ?, ?)`,
+         (debt_account_id, amount_centavos, payment_date, external_reference,
+          remarks, recorded_by)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       [
         account.id,
         input.amount_centavos,
         input.payment_date ?? new Date().toISOString(),
+        input.external_reference?.trim() || null,
         input.remarks ?? null,
         input.recorded_by ?? null,
       ]

@@ -58,7 +58,7 @@ import type {
  * Customers & Utang management screen.
  *
  * Customer mode manages customer and group records. Utang mode manages
- * itemized credit, group collectors, and allocated payments.
+ * itemized credit, responsible debtors, and allocated payments.
  *
  * UI follows the same MySariStore design language as products.tsx.
  */
@@ -81,6 +81,7 @@ interface PaymentReceiptData {
   paymentId: number;
   paymentDate: string;
   amountCentavos: number;
+  externalReference: string | null;
   remarks: string | null;
   allocations: PaymentAllocationPreview[];
   remainingBalanceCentavos: number;
@@ -1399,6 +1400,7 @@ function CustomerFormModal({
   onSaved: () => void;
   onDelete: (c: Customer) => void;
 }) {
+  const { language } = useAppLanguage();
   const theme = useTheme();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -1779,18 +1781,27 @@ function UtangFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { language } = useAppLanguage();
   const theme = useTheme();
   const [mode, setMode] = useState<"INDIVIDUAL" | "COMMON">("INDIVIDUAL");
   const [description, setDescription] = useState("");
+  const [sourceReference, setSourceReference] = useState("");
+  const [obligationDate, setObligationDate] = useState(getTodayDateInput);
   const [total, setTotal] = useState("");
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [groupId, setGroupId] = useState<number | null>(null);
   const [payerId, setPayerId] = useState<number | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // group members for COMMON mode payer selection
   const [groupMembers, setGroupMembers] = useState<Customer[]>([]);
+  const responsibleDebtorId =
+    mode === "INDIVIDUAL" ? customerId : payerId;
+  const responsibleDebtor = customers.find(
+    (customer) => customer.id === responsibleDebtorId,
+  );
 
   async function loadGroupMembers(gid: number | null) {
     if (gid == null) {
@@ -1804,11 +1815,14 @@ function UtangFormModal({
   function resetForOpen() {
     setMode("INDIVIDUAL");
     setDescription("");
+    setSourceReference("");
+    setObligationDate(getTodayDateInput());
     setTotal("");
     setCustomerId(null);
     setGroupId(null);
     setPayerId(null);
     setGroupMembers([]);
+    setReviewing(false);
     setError(null);
   }
 
@@ -1820,35 +1834,58 @@ function UtangFormModal({
     setWasVisible(false);
   }
 
-  async function handleSave() {
-    setError(null);
+  function validateBalance(): number | null {
     const amount = parseFloat(total);
     if (!Number.isFinite(amount) || amount <= 0) {
-      return setError("Enter a balance greater than ₱0.00");
+      setError("Enter a balance greater than ₱0.00");
+      return null;
+    }
+    if (!parseDateInput(obligationDate)) {
+      setError("Enter a valid date using YYYY-MM-DD.");
+      return null;
     }
 
     const responsibleCustomerId =
       mode === "INDIVIDUAL" ? customerId : payerId;
     if (responsibleCustomerId == null) {
-      return setError(
+      setError(
         mode === "INDIVIDUAL"
-          ? "Select a customer"
-          : "Select the responsible collector",
+          ? "Select a responsible debtor"
+          : "Select the responsible debtor",
       );
+      return null;
     }
     if (mode === "COMMON" && groupId == null) {
-      return setError("Select a group");
+      setError("Select a group");
+      return null;
     }
+    return Math.round(amount * 100);
+  }
 
+  function handleReview() {
+    setError(null);
+    if (validateBalance() == null) return;
+    setReviewing(true);
+  }
+
+  async function handleSave() {
+    setError(null);
+    const amountCentavos = validateBalance();
+    if (amountCentavos == null) return;
+    const responsibleCustomerId =
+      mode === "INDIVIDUAL" ? customerId : payerId;
+    if (responsibleCustomerId == null) return;
     setSaving(true);
     try {
       const res = await routes.debtLedger.create({
         customer_id: responsibleCustomerId,
         debt_type: mode,
         group_id: mode === "COMMON" ? groupId : null,
-        description: description.trim() || "Opening balance",
+        description: description.trim() || null,
+        source_reference: sourceReference.trim() || null,
+        obligation_date: obligationDate,
         items: [],
-        opening_balance_centavos: Math.round(amount * 100),
+        opening_balance_centavos: amountCentavos,
       });
       if (!res.ok) {
         setError(res.error);
@@ -1869,6 +1906,70 @@ function UtangFormModal({
         <ModalHeader title="Record existing balance" />
         <SafeAreaView style={[styles.flex, styles.sheet]} edges={["bottom"]}>
           <ScrollView contentContainerStyle={styles.formContent}>
+            {reviewing ? (
+              <View style={styles.debtDetailCard}>
+                <ThemedText type="smallBold" style={styles.paymentReceiptTitle}>
+                  Opening balance · not an itemized purchase
+                </ThemedText>
+                <ThemedText type="small" style={{ color: MUTED }}>
+                  Responsible debtor
+                </ThemedText>
+                <ThemedText
+                  type="smallBold"
+                  style={styles.productName}
+                  translate={false}>
+                  {responsibleDebtor
+                    ? `${responsibleDebtor.first_name} ${responsibleDebtor.last_name}`
+                    : "Select a responsible debtor"}
+                </ThemedText>
+                {mode === "COMMON" ? (
+                  <>
+                    <ThemedText type="small" style={{ color: MUTED }}>
+                      Group:{" "}
+                      {groups.find((group) => group.id === groupId)?.group_name}
+                    </ThemedText>
+                    <ThemedText type="small" style={{ color: MUTED }}>
+                      Other participants (not liable):{" "}
+                      {groupMembers
+                        .filter(
+                          (member) => member.id !== responsibleDebtorId,
+                        )
+                        .map((member) =>
+                          `${member.first_name} ${member.last_name}`.trim(),
+                        )
+                        .join(", ") || "None"}
+                    </ThemedText>
+                  </>
+                ) : null}
+                <ThemedText type="small" style={{ color: MUTED }}>
+                  Original date: {formatDate(obligationDate, language)}
+                </ThemedText>
+                {sourceReference.trim() ? (
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    Source/reference: {sourceReference.trim()}
+                  </ThemedText>
+                ) : null}
+                {description.trim() ? (
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    Note: {description.trim()}
+                  </ThemedText>
+                ) : null}
+                <View style={styles.paymentReceiptTotal}>
+                  <ThemedText type="smallBold" style={{ color: INK }}>
+                    Opening balance amount
+                  </ThemedText>
+                  <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                    {formatPesos(Math.round(Number(total) * 100))}
+                  </ThemedText>
+                </View>
+                <Pressable
+                  onPress={() => setReviewing(false)}
+                  style={styles.reviewEditButton}>
+                  <ThemedText type="linkPrimary">Edit details</ThemedText>
+                </Pressable>
+              </View>
+            ) : (
+              <>
             <Field label="Utang type">
               <View style={styles.typeRow}>
                 {(["INDIVIDUAL", "COMMON"] as const).map((t) => (
@@ -1889,7 +1990,7 @@ function UtangFormModal({
               </View>
             </Field>
 
-            <Field label="Current balance (PHP)">
+            <Field label="Opening balance amount (PHP)">
               <TextInput
                 style={inputStyle(theme)}
                 value={total}
@@ -1901,7 +2002,7 @@ function UtangFormModal({
             </Field>
 
             {mode !== "COMMON" ? (
-              <Field label="Customer">
+              <Field label="Responsible debtor">
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={styles.chipsRow}>
                     {customers.map((c) => (
@@ -1953,7 +2054,11 @@ function UtangFormModal({
                     </View>
                   </ScrollView>
                 </Field>
-                <Field label="Responsible collector">
+                <ThemedText type="small" style={styles.allocationHint}>
+                  Only the selected responsible debtor owes this balance.
+                  Other group members are participants only.
+                </ThemedText>
+                <Field label="Responsible debtor">
                   <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                     <View style={styles.chipsRow}>
                       {groupMembers.map((m) => (
@@ -1979,15 +2084,40 @@ function UtangFormModal({
               </>
             )}
 
-            <Field label="Description">
+            <Field label="Original date">
+              <TextInput
+                style={inputStyle(theme)}
+                value={obligationDate}
+                onChangeText={setObligationDate}
+                placeholder="YYYY-MM-DD"
+                placeholderTextColor={MUTED}
+                maxLength={10}
+              />
+            </Field>
+
+            <Field label="Source / reference (optional)">
+              <TextInput
+                style={inputStyle(theme)}
+                value={sourceReference}
+                onChangeText={setSourceReference}
+                placeholder="Receipt, invoice, or paper-ledger reference"
+                placeholderTextColor={MUTED}
+                maxLength={100}
+              />
+            </Field>
+
+            <Field label="Note (optional)">
               <TextInput
                 style={inputStyle(theme)}
                 value={description}
                 onChangeText={setDescription}
-                placeholder="Optional note for this opening balance"
+                placeholder="Short reason or context"
                 placeholderTextColor={MUTED}
+                maxLength={280}
               />
             </Field>
+              </>
+            )}
 
             {error ? (
               <ThemedText type="small" style={styles.errorText}>
@@ -2009,7 +2139,7 @@ function UtangFormModal({
               </ThemedText>
             </Pressable>
             <Pressable
-              onPress={handleSave}
+              onPress={reviewing ? handleSave : handleReview}
               disabled={saving}
               style={({ pressed }) => [
                 styles.footerButton,
@@ -2020,7 +2150,7 @@ function UtangFormModal({
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
-                  Save
+                  {reviewing ? "Confirm and save" : "Review balance"}
                 </ThemedText>
               )}
             </Pressable>
@@ -2045,6 +2175,7 @@ function PaymentModal({
   const { language } = useAppLanguage();
   const theme = useTheme();
   const [amount, setAmount] = useState("");
+  const [externalReference, setExternalReference] = useState("");
   const [remarks, setRemarks] = useState("");
   const [strategy, setStrategy] =
     useState<DebtPaymentStrategy>("OLDEST_FIRST");
@@ -2086,6 +2217,7 @@ function PaymentModal({
   if (visible && !wasVisible) {
     setWasVisible(true);
     setAmount("");
+    setExternalReference("");
     setRemarks("");
     setStrategy("OLDEST_FIRST");
     setTargetObligationId(null);
@@ -2160,6 +2292,7 @@ function PaymentModal({
         target_item_id:
           strategy === "BY_PRODUCT" ? targetItemId ?? undefined : undefined,
         payment_date: paymentDate,
+        external_reference: externalReference.trim() || null,
         remarks: remarks.trim() || null,
       });
       if (!res.ok) {
@@ -2171,12 +2304,14 @@ function PaymentModal({
         paymentId: res.data,
         paymentDate,
         amountCentavos: value,
+        externalReference: externalReference.trim() || null,
         remarks: remarks.trim() || null,
         allocations: preview,
         remainingBalanceCentavos:
           currentLedger.outstanding_centavos - value,
       });
       setAmount("");
+      setExternalReference("");
       setRemarks("");
       setLedgerReloadToken((token) => token + 1);
       onPaid();
@@ -2202,6 +2337,26 @@ function PaymentModal({
         report.height,
         "Share payment receipt",
       );
+    } catch (caught) {
+      setReceiptError(
+        caught instanceof Error ? caught.message : String(caught),
+      );
+    } finally {
+      setExportingReceipt(false);
+    }
+  }
+
+  async function printPaymentReceipt() {
+    if (!customer || !paymentReceipt) return;
+    setExportingReceipt(true);
+    setReceiptError(null);
+    try {
+      const report = buildPaymentReceiptReport(
+        customer,
+        paymentReceipt,
+        language,
+      );
+      await printHtml(report.html);
     } catch (caught) {
       setReceiptError(
         caught instanceof Error ? caught.message : String(caught),
@@ -2254,6 +2409,11 @@ function PaymentModal({
                         {formatPesos(paymentReceipt.amountCentavos)}
                       </ThemedText>
                     </View>
+                    {paymentReceipt.externalReference ? (
+                      <ThemedText type="small" style={{ color: MUTED }}>
+                        Reference: {paymentReceipt.externalReference}
+                      </ThemedText>
+                    ) : null}
                     {paymentReceipt.allocations.map((allocation) => (
                       <View key={allocation.itemId} style={styles.paymentPreviewRow}>
                         <View style={styles.flex}>
@@ -2294,27 +2454,43 @@ function PaymentModal({
                     ) : null}
                     {receiptError ? (
                       <ThemedText type="small" style={styles.errorText}>
-                        Could not export receipt: {receiptError}
+                        Receipt action failed: {receiptError}
                       </ThemedText>
                     ) : null}
-                    <Pressable
-                      onPress={exportPaymentReceipt}
-                      disabled={exportingReceipt}
-                      accessibilityRole="button"
-                      style={({ pressed }) => [
-                        styles.receiptExportButton,
-                        pressed && !exportingReceipt && styles.pressed,
-                      ]}>
-                      {exportingReceipt ? (
-                        <ActivityIndicator color="#FFFFFF" />
-                      ) : (
+                    <View style={styles.receiptActionRow}>
+                      <Pressable
+                        onPress={exportPaymentReceipt}
+                        disabled={exportingReceipt}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.receiptExportButton,
+                          pressed && !exportingReceipt && styles.pressed,
+                        ]}>
+                        {exportingReceipt ? (
+                          <ActivityIndicator color="#FFFFFF" />
+                        ) : (
+                          <ThemedText
+                            type="smallBold"
+                            style={{ color: "#FFFFFF" }}>
+                            Share PDF receipt
+                          </ThemedText>
+                        )}
+                      </Pressable>
+                      <Pressable
+                        onPress={printPaymentReceipt}
+                        disabled={exportingReceipt}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.receiptPrintButton,
+                          pressed && !exportingReceipt && styles.pressed,
+                        ]}>
                         <ThemedText
                           type="smallBold"
-                          style={{ color: "#FFFFFF" }}>
-                          Export payment receipt PDF
+                          style={{ color: BRAND_PURPLE }}>
+                          Print receipt
                         </ThemedText>
-                      )}
-                    </Pressable>
+                      </Pressable>
+                    </View>
                   </View>
                 ) : currentLedger.outstanding_centavos > 0 ? (
                   <>
@@ -2563,13 +2739,24 @@ function PaymentModal({
                         </ThemedText>
                       )
                     ) : null}
-                    <Field label="Note (optional)">
+                    <Field label="External reference (optional)">
+                      <TextInput
+                        style={inputStyle(theme)}
+                        value={externalReference}
+                        onChangeText={setExternalReference}
+                        placeholder="Receipt or bank reference"
+                        placeholderTextColor={MUTED}
+                        maxLength={100}
+                      />
+                    </Field>
+                    <Field label="Note / reason (optional)">
                       <TextInput
                         style={inputStyle(theme)}
                         value={remarks}
                         onChangeText={setRemarks}
-                        placeholder="Add a payment note"
+                        placeholder="Short reason or context"
                         placeholderTextColor={MUTED}
+                        maxLength={280}
                       />
                     </Field>
                   </>
@@ -2593,14 +2780,28 @@ function PaymentModal({
                         <ThemedText type="smallBold" style={styles.productName}>
                           {formatDate(payment.payment_date, language)}
                         </ThemedText>
-                        <ThemedText
-                          type="small"
-                          style={{ color: MUTED }}
-                          translate={payment.allocation_summary == null && payment.remarks == null}>
-                          {payment.allocation_summary ??
-                            payment.remarks ??
-                            "Payment received"}
-                        </ThemedText>
+                        {payment.external_reference ? (
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            Reference: {payment.external_reference}
+                          </ThemedText>
+                        ) : null}
+                        {payment.remarks ? (
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            Note: {payment.remarks}
+                          </ThemedText>
+                        ) : null}
+                        {payment.allocation_summary ? (
+                          <ThemedText
+                            type="small"
+                            style={{ color: MUTED }}
+                            translate={false}>
+                            {payment.allocation_summary}
+                          </ThemedText>
+                        ) : !payment.remarks ? (
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            Payment received
+                          </ThemedText>
+                        ) : null}
                       </View>
                       <ThemedText type="smallBold" style={{ color: GREEN }}>
                         {formatPesos(payment.amount_centavos)}
@@ -2839,15 +3040,20 @@ function DebtDetailsModal({
                     {formatPesos(currentLedger.outstanding_centavos)}
                   </ThemedText>
                   {customer ? (
-                    <ThemedText
-                      type="small"
-                      style={{ color: MUTED }}
-                      translate={false}>
-                      {customer.first_name} {customer.last_name}
-                      {customer.contact_number
-                        ? ` · ${customer.contact_number}`
-                        : ""}
-                    </ThemedText>
+                    <>
+                      <ThemedText type="small" style={{ color: MUTED }}>
+                        Responsible debtor
+                      </ThemedText>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.productName}
+                        translate={false}>
+                        {customer.first_name} {customer.last_name}
+                        {customer.contact_number
+                          ? ` · ${customer.contact_number}`
+                          : ""}
+                      </ThemedText>
+                    </>
                   ) : null}
                 </View>
 
@@ -2871,6 +3077,12 @@ function DebtDetailsModal({
                       obligation.due_date,
                       obligation.remaining_centavos,
                       language,
+                    );
+                    const responsibleName = customer
+                      ? `${customer.first_name} ${customer.last_name}`.trim()
+                      : "";
+                    const otherParticipants = obligation.participants.filter(
+                      (participant) => participant !== responsibleName,
                     );
 
                     return (
@@ -2900,7 +3112,19 @@ function DebtDetailsModal({
                         </View>
                         {obligation.description ? (
                           <ThemedText type="small" style={{ color: MUTED }}>
-                            {obligation.description}
+                            Note: {obligation.description}
+                          </ThemedText>
+                        ) : null}
+                        {obligation.source_reference ? (
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            Source/reference: {obligation.source_reference}
+                          </ThemedText>
+                        ) : null}
+                        {obligation.obligation_kind === "OPENING_BALANCE" ? (
+                          <ThemedText
+                            type="smallBold"
+                            style={styles.openingBalanceLabel}>
+                            Opening balance · not an itemized purchase
                           </ThemedText>
                         ) : null}
                         {dueStatus ? (
@@ -2917,13 +3141,27 @@ function DebtDetailsModal({
                             {dueStatus.label}
                           </ThemedText>
                         ) : null}
-                        {obligation.participants.length > 0 ? (
+                        {otherParticipants.length > 0 ? (
                           <ThemedText type="small" style={{ color: MUTED }}>
-                            Participants: {obligation.participants.join(", ")}
+                            Other participants (not liable):{" "}
+                            {otherParticipants.join(", ")}
                           </ThemedText>
                         ) : null}
 
-                        {items.map((item) => {
+                        {obligation.obligation_kind === "OPENING_BALANCE" ? (
+                          <View style={styles.openingBalanceSummary}>
+                            <ThemedText
+                              type="smallBold"
+                              style={{ color: BRAND_PURPLE }}>
+                              Balance brought forward
+                            </ThemedText>
+                            <ThemedText
+                              type="small"
+                              style={{ color: MUTED }}>
+                              {formatPesos(obligation.total_centavos)}
+                            </ThemedText>
+                          </View>
+                        ) : items.map((item) => {
                           const imageSource = resolveProductImageSource(
                             item.image_uri,
                           );
@@ -3010,17 +3248,28 @@ function DebtDetailsModal({
                         <ThemedText type="smallBold" style={styles.productName}>
                           {formatDate(payment.payment_date, language)}
                         </ThemedText>
-                        <ThemedText
-                          type="small"
-                          style={{ color: MUTED }}
-                          translate={
-                            payment.allocation_summary == null &&
-                            payment.remarks == null
-                          }>
-                          {payment.allocation_summary ??
-                            payment.remarks ??
-                            "Payment received"}
-                        </ThemedText>
+                        {payment.external_reference ? (
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            Reference: {payment.external_reference}
+                          </ThemedText>
+                        ) : null}
+                        {payment.remarks ? (
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            Note: {payment.remarks}
+                          </ThemedText>
+                        ) : null}
+                        {payment.allocation_summary ? (
+                          <ThemedText
+                            type="small"
+                            style={{ color: MUTED }}
+                            translate={false}>
+                            {payment.allocation_summary}
+                          </ThemedText>
+                        ) : !payment.remarks ? (
+                          <ThemedText type="small" style={{ color: MUTED }}>
+                            Payment received
+                          </ThemedText>
+                        ) : null}
                       </View>
                       <ThemedText type="smallBold" style={{ color: GREEN }}>
                         {formatPesos(payment.amount_centavos)}
@@ -3104,6 +3353,32 @@ function formatPesos(centavos: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+function getTodayDateInput(): string {
+  const today = new Date();
+  return [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function parseDateInput(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const date = new Date(year, month, day, 12);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
 }
 
 function formatDate(value: string, language: "en" | "tl" = "en"): string {
@@ -3302,6 +3577,26 @@ function getObligationDueLabel(
   return { label: `${duePrefix} ${dateLabel}`, tone: "normal" };
 }
 
+function loadPrintModule(): typeof import("expo-print") {
+  if (
+    Platform.OS !== "web" &&
+    !requireOptionalNativeModule("ExpoPrint")
+  ) {
+    throw new Error(
+      "Printing and PDF export need a rebuilt app. Rebuild and reinstall the development app, then try again.",
+    );
+  }
+
+  // Keep native package evaluation behind the availability guard.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require("expo-print") as typeof import("expo-print");
+}
+
+async function printHtml(html: string) {
+  const Print = loadPrintModule();
+  await Print.printAsync({ html });
+}
+
 async function printAndSharePdf(
   html: string,
   height: number,
@@ -3309,17 +3604,13 @@ async function printAndSharePdf(
 ) {
   if (
     Platform.OS !== "web" &&
-    (!requireOptionalNativeModule("ExpoPrint") ||
-      !requireOptionalNativeModule("ExpoSharing"))
+    !requireOptionalNativeModule("ExpoSharing")
   ) {
     throw new Error(
-      "PDF export needs a rebuilt app. Rebuild and reinstall the development app, then try again.",
+      "Printing and PDF export need a rebuilt app. Rebuild and reinstall the development app, then try again.",
     );
   }
-
-  // Keep native package evaluation behind the availability guard.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const Print = require("expo-print") as typeof import("expo-print");
+  const Print = loadPrintModule();
   const { uri } = await Print.printToFileAsync({
     html,
     width: 226,
@@ -3396,7 +3687,7 @@ function buildPaymentReceiptReport(
           <div class="muted">${t("Receipt")} #${receipt.paymentId}</div>
           <div class="muted">${t("Date:")} ${escapeHtml(formatDateTime(receipt.paymentDate, language))}</div>
           <div class="muted">${t("Generated:")} ${escapeHtml(generatedAt)}</div>
-          <div class="muted">${t("Date range:")} ${t("All history")}</div>
+          ${receipt.externalReference ? `<div class="muted">${t("Reference:")} ${escapeHtml(receipt.externalReference)}</div>` : ""}
           <div class="rule"></div>
           <div class="row"><strong>${t("Amount received")}</strong><strong>${formatPesos(receipt.amountCentavos)}</strong></div>
           <div class="rule"></div>
@@ -3431,14 +3722,21 @@ function buildUtangReport(
       const items = ledger.items.filter(
         (item) => item.obligation_id === obligation.id,
       );
+      const responsibleName =
+        `${customer.first_name} ${customer.last_name}`.trim();
+      const otherParticipants = obligation.participants.filter(
+        (participant) => participant !== responsibleName,
+      );
       return `
         <section class="record">
           <div class="row"><strong>${escapeHtml(obligation.reference_number)}</strong><strong>${formatPesos(obligation.total_centavos)}</strong></div>
           <div class="muted">${escapeHtml(formatDate(obligation.obligation_date, language))} · ${escapeHtml(obligation.debt_type)}</div>
-          ${obligation.description ? `<div>${escapeHtml(obligation.description)}</div>` : ""}
+          ${obligation.obligation_kind === "OPENING_BALANCE" ? `<div class="muted">${t("Opening balance · not an itemized purchase")}</div>` : ""}
+          ${obligation.source_reference ? `<div class="muted">${t("Source/reference:")} ${escapeHtml(obligation.source_reference)}</div>` : ""}
+          ${obligation.description ? `<div>${t("Note:")} ${escapeHtml(obligation.description)}</div>` : ""}
           ${obligation.due_date ? `<div class="muted">${t("Due:")} ${escapeHtml(formatDate(obligation.due_date, language))}</div>` : ""}
-          ${obligation.participants.length ? `<div class="muted">${t("Participants:")} ${escapeHtml(obligation.participants.join(", "))}</div>` : ""}
-          ${items
+          ${otherParticipants.length ? `<div class="muted">${t("Other participants (not liable):")} ${escapeHtml(otherParticipants.join(", "))}</div>` : ""}
+          ${obligation.obligation_kind !== "OPENING_BALANCE" ? items
             .map(
               (item) => `
                 <div class="item">
@@ -3446,7 +3744,7 @@ function buildUtangReport(
                   <div class="muted">${escapeHtml(String(item.quantity))} × ${formatPesos(item.unit_price_centavos)} · ${t("Paid")} ${formatPesos(item.paid_centavos)} · ${t("Left")} ${formatPesos(item.remaining_centavos)}</div>
                 </div>`,
             )
-            .join("")}
+            .join("") : ""}
           <div class="row total-row"><span>Record balance</span><strong>${formatPesos(obligation.remaining_centavos)}</strong></div>
         </section>`;
     })
@@ -3456,7 +3754,9 @@ function buildUtangReport(
       (payment) => `
         <div class="payment">
           <div class="row"><span>${escapeHtml(formatDate(payment.payment_date, language))}</span><strong>${formatPesos(payment.amount_centavos)}</strong></div>
-          <div class="muted">${escapeHtml(payment.allocation_summary ?? payment.remarks ?? "Payment received")}</div>
+          ${payment.external_reference ? `<div class="muted">${t("Reference:")} ${escapeHtml(payment.external_reference)}</div>` : ""}
+          ${payment.allocation_summary ? `<div class="muted">${escapeHtml(payment.allocation_summary)}</div>` : `<div class="muted">${t("Payment received")}</div>`}
+          ${payment.remarks ? `<div class="muted">${t("Note:")} ${escapeHtml(payment.remarks)}</div>` : ""}
         </div>`,
     )
     .join("");
@@ -3475,21 +3775,28 @@ function buildUtangReport(
         (obligation.description
           ? wrappedLines(obligation.description)
           : 0) +
-        obligation.participants.length +
-        items.reduce(
+        (obligation.source_reference
+          ? wrappedLines(obligation.source_reference)
+          : 0) +
+        Math.max(0, obligation.participants.length - 1) +
+        (obligation.obligation_kind === "OPENING_BALANCE"
+          ? 1
+          : items.reduce(
           (itemCount, item) =>
             itemCount + 3 + wrappedLines(item.product_name),
           0,
-        )
+          ))
       );
     }, 0) +
     ledger.payments.reduce(
-      (count, payment) =>
-        count +
-        2 +
-        wrappedLines(
-          payment.allocation_summary ?? payment.remarks ?? "Payment received",
-        ),
+      (count, payment) => count + 2 +
+        (payment.external_reference
+          ? wrappedLines(payment.external_reference)
+          : 0) +
+        (payment.allocation_summary
+          ? wrappedLines(payment.allocation_summary)
+          : 1) +
+        (payment.remarks ? wrappedLines(payment.remarks) : 0),
       0,
     );
 
@@ -3519,7 +3826,7 @@ function buildUtangReport(
           <h1>${t("UTANG REPORT")}</h1>
           <div class="center">${t("CUSTOMER LEDGER")}</div>
           <div class="rule"></div>
-          <div><strong>${escapeHtml(customer.first_name)} ${escapeHtml(customer.last_name)}</strong></div>
+          <div><strong>${t("Responsible debtor")}: ${escapeHtml(customer.first_name)} ${escapeHtml(customer.last_name)}</strong></div>
           ${customer.contact_number ? `<div class="muted">${t("Contact:")} ${escapeHtml(customer.contact_number)}</div>` : ""}
           <div class="muted">${t("Generated:")} ${escapeHtml(generatedAt)}</div>
           <div class="rule"></div>
@@ -4095,6 +4402,27 @@ const styles = createAdaptiveStyles({
     borderColor: StoreColors.line,
     backgroundColor: "#FFFFFF",
   },
+  reviewEditButton: {
+    alignSelf: "flex-end",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  openingBalanceLabel: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    color: BRAND_PURPLE,
+    backgroundColor: BRAND_LAVENDER,
+  },
+  openingBalanceSummary: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: BRAND_LAVENDER,
+  },
   debtDetailHeader: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -4202,6 +4530,7 @@ const styles = createAdaptiveStyles({
     borderTopColor: StoreColors.line,
   },
   receiptExportButton: {
+    flex: 1,
     minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
@@ -4209,6 +4538,19 @@ const styles = createAdaptiveStyles({
     paddingVertical: 10,
     borderRadius: 12,
     backgroundColor: BRAND_PURPLE,
+  },
+  receiptActionRow: { flexDirection: "row", gap: 8 },
+  receiptPrintButton: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BRAND_PURPLE,
+    backgroundColor: StoreColors.surface,
   },
   paymentHistoryRow: {
     flexDirection: "row",

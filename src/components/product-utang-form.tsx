@@ -40,7 +40,8 @@ type UtangReceipt = {
   debtType: DebtType;
   groupName: string | null;
   participants: string[];
-  date: Date;
+  date: string;
+  sourceReference: string | null;
   description: string | null;
   items: {
     name: string;
@@ -68,6 +69,7 @@ export function ProductUtangForm({
   onSaved: () => void;
 }) {
   useColorScheme();
+  const { language } = useAppLanguage();
   const [step, setStep] = useState<UtangStep>(1);
   const [debtType, setDebtType] = useState<DebtType>("INDIVIDUAL");
   const [customerId, setCustomerId] = useState<number | null>(null);
@@ -75,6 +77,8 @@ export function ProductUtangForm({
   const [payerId, setPayerId] = useState<number | null>(null);
   const [groupMembers, setGroupMembers] = useState<Customer[]>([]);
   const [quantities, setQuantities] = useState<Record<number, string>>({});
+  const obligationDate = getTodayDateInput();
+  const [sourceReference, setSourceReference] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,11 +131,7 @@ export function ProductUtangForm({
     setError(null);
     if (step === 1) {
       if (responsibleCustomerId == null) {
-        setError(
-          debtType === "COMMON"
-            ? "Choose the person responsible for collecting the full amount"
-            : "Choose a customer",
-        );
+        setError("Choose a responsible debtor");
         return;
       }
       if (debtType === "COMMON" && groupId == null) {
@@ -158,11 +158,7 @@ export function ProductUtangForm({
   async function handleSave() {
     setError(null);
     if (responsibleCustomerId == null) {
-      setError(
-        debtType === "COMMON"
-          ? "Choose the person responsible for collecting the full amount"
-          : "Choose a customer",
-      );
+      setError("Choose a responsible debtor");
       return;
     }
     if (debtType === "COMMON" && groupId == null) {
@@ -173,6 +169,11 @@ export function ProductUtangForm({
       setError("Add at least one product");
       return;
     }
+    const debtDate = parseDateInput(obligationDate);
+    if (!debtDate) {
+      setError("Enter a valid date using YYYY-MM-DD.");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -180,6 +181,8 @@ export function ProductUtangForm({
         customer_id: responsibleCustomerId,
         debt_type: debtType,
         group_id: debtType === "COMMON" ? groupId : null,
+        obligation_date: obligationDate,
+        source_reference: sourceReference.trim() || null,
         description: description.trim() || null,
         items: cart.map(({ product, quantity }) => ({
           product_id: product.id,
@@ -194,7 +197,7 @@ export function ProductUtangForm({
         reference: `CR-${String(result.data).padStart(6, "0")}`,
         customerName: selectedCustomer
           ? `${selectedCustomer.first_name} ${selectedCustomer.last_name}`.trim()
-          : "Customer",
+          : "Responsible debtor",
         customerCode: selectedCustomer?.customer_code ?? null,
         contactNumber: selectedCustomer?.contact_number ?? null,
         debtType,
@@ -204,11 +207,14 @@ export function ProductUtangForm({
             : null,
         participants:
           debtType === "COMMON"
-            ? groupMembers.map((member) =>
+            ? groupMembers
+                .filter((member) => member.id !== responsibleCustomerId)
+                .map((member) =>
                 `${member.first_name} ${member.last_name}`.trim(),
-              )
+                )
             : [],
-        date: new Date(),
+        date: obligationDate,
+        sourceReference: sourceReference.trim() || null,
         description: description.trim() || null,
         items: cart.map(({ product, quantity }) => {
           const unitPriceCentavos = Math.round(
@@ -253,8 +259,8 @@ export function ProductUtangForm({
           {step === 1 ? (
             <>
               <StepHeading
-                title="Choose the customer"
-                subtitle="Select who is responsible for this utang."
+                title="Choose the responsible debtor"
+                subtitle="Select who owes the full balance."
               />
               <View style={styles.typeRow}>
             {(["INDIVIDUAL", "COMMON"] as DebtType[]).map((type) => (
@@ -280,7 +286,7 @@ export function ProductUtangForm({
               {debtType === "INDIVIDUAL" ? (
             <View style={styles.field}>
               <ThemedText type="smallBold" style={styles.label}>
-                Customer
+                Responsible debtor
               </ThemedText>
               {customers.length === 0 ? (
                 <ThemedText type="small" style={styles.muted}>
@@ -322,8 +328,8 @@ export function ProductUtangForm({
               ) : (
             <>
               <ThemedText type="small" style={styles.commonNote}>
-                Group members are recorded as participants. The selected
-                collector is responsible for the full balance.
+                Only the selected debtor owes this balance. Other group
+                members are participants only.
               </ThemedText>
               <View style={styles.field}>
                 <ThemedText type="smallBold" style={styles.label}>
@@ -361,7 +367,7 @@ export function ProductUtangForm({
               </View>
               <View style={styles.field}>
                 <ThemedText type="smallBold" style={styles.label}>
-                  Responsible collector
+                  Responsible debtor
                 </ThemedText>
                 {groupMembers.length === 0 ? (
                   <ThemedText type="small" style={styles.muted}>
@@ -499,13 +505,11 @@ export function ProductUtangForm({
             <>
               <StepHeading
                 title="Confirm the utang"
-                subtitle="Review the customer and products before saving."
+                subtitle="Review the debtor, date, items, total, and stock impact before saving."
               />
               <View style={styles.reviewCustomerCard}>
                 <ThemedText type="small" style={styles.muted}>
-                  {debtType === "COMMON"
-                    ? "Responsible collector"
-                    : "Customer"}
+                  Responsible debtor
                 </ThemedText>
                 <ThemedText
                   type="smallBold"
@@ -513,16 +517,24 @@ export function ProductUtangForm({
                   translate={false}>
                   {selectedCustomer
                     ? `${selectedCustomer.first_name} ${selectedCustomer.last_name}`
-                    : "Select a customer"}
+                    : "Select a responsible debtor"}
                 </ThemedText>
                 {debtType === "COMMON" ? (
-                  <ThemedText type="small" style={styles.muted}>
-                    Common ·{" "}
-                    {groups.find((group) => group.id === groupId)?.group_name}
-                    {groupMembers.length > 0
-                      ? ` · ${groupMembers.length} participant${groupMembers.length === 1 ? "" : "s"}`
-                      : ""}
-                  </ThemedText>
+                  <>
+                    <ThemedText type="small" style={styles.muted}>
+                      Common ·{" "}
+                      {groups.find((group) => group.id === groupId)?.group_name}
+                    </ThemedText>
+                    <ThemedText type="small" style={styles.muted}>
+                      Other participants (not liable):{" "}
+                      {groupMembers
+                        .filter((member) => member.id !== responsibleCustomerId)
+                        .map((member) =>
+                          `${member.first_name} ${member.last_name}`.trim(),
+                        )
+                        .join(", ") || "None"}
+                    </ThemedText>
+                  </>
                 ) : null}
                 {description.trim() ? (
                   <ThemedText type="small" style={styles.muted}>
@@ -572,6 +584,18 @@ export function ProductUtangForm({
                           {quantity} {product.unit} ×{" "}
                           {formatPesos(unitPriceCentavos)}
                         </ThemedText>
+                        <ThemedText
+                          type="small"
+                          style={[
+                            styles.reviewStockImpact,
+                            (stockByProduct.get(product.id) ?? 0) -
+                              quantity <
+                              0 && styles.reviewStockShortfall,
+                          ]}>
+                          Stock: {stockByProduct.get(product.id) ?? 0} →{" "}
+                          {(stockByProduct.get(product.id) ?? 0) - quantity}{" "}
+                          {product.unit}
+                        </ThemedText>
                       </View>
                       <ThemedText
                         type="smallBold"
@@ -598,6 +622,29 @@ export function ProductUtangForm({
               </View>
 
               <View style={styles.field}>
+                <ThemedText type="smallBold" style={styles.label}>
+                  Transaction date
+                </ThemedText>
+                <ThemedText type="smallBold" style={styles.reviewCustomerName}>
+                  {formatDateInput(obligationDate, language)}
+                </ThemedText>
+              </View>
+
+              <View style={styles.field}>
+                <ThemedText type="smallBold" style={styles.label}>
+                  Source / reference (optional)
+                </ThemedText>
+                <TextInput
+                  value={sourceReference}
+                  onChangeText={setSourceReference}
+                  placeholder="Receipt, invoice, or paper-ledger reference"
+                  placeholderTextColor={StoreColors.muted}
+                  maxLength={100}
+                  style={styles.input}
+                />
+              </View>
+
+              <View style={styles.field}>
             <ThemedText type="smallBold" style={styles.label}>
               Note (optional)
             </ThemedText>
@@ -606,6 +653,7 @@ export function ProductUtangForm({
               onChangeText={setDescription}
               placeholder="Add a note about this purchase"
               placeholderTextColor={StoreColors.muted}
+              maxLength={280}
               style={styles.input}
             />
               </View>
@@ -661,7 +709,7 @@ export function ProductUtangForm({
 }
 
 function UtangStepProgress({ step }: { step: UtangStep }) {
-  const steps = ["Customer", "Products", "Confirm"];
+  const steps = ["Debtor", "Products", "Confirm"];
   return (
     <View style={styles.progressWrap}>
       <ThemedText type="smallBold" style={styles.progressEyebrow}>
@@ -745,21 +793,16 @@ function UtangReceiptModal({
                   Utang recorded successfully
                 </ThemedText>
                 <ThemedText type="small" style={styles.muted}>
-                  {receipt?.date.toLocaleString(language === "tl" ? "tl-PH" : "en-PH", {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
+                  {receipt?.date
+                    ? formatDateInput(receipt.date, language)
+                    : null}
                 </ThemedText>
               </View>
 
               <View style={styles.receiptMeta}>
                 <ReceiptDetail label="Receipt" value={receipt?.reference} />
                 <ReceiptDetail
-                  label={
-                    receipt?.debtType === "COMMON"
-                      ? "Responsible collector"
-                      : "Customer"
-                  }
+                  label="Responsible debtor"
                   value={receipt?.customerName}
                 />
                 {receipt?.customerCode ? (
@@ -772,6 +815,12 @@ function UtangReceiptModal({
                   <ReceiptDetail
                     label="Contact"
                     value={receipt.contactNumber}
+                  />
+                ) : null}
+                {receipt?.sourceReference ? (
+                  <ReceiptDetail
+                    label="Source / reference"
+                    value={receipt.sourceReference}
                   />
                 ) : null}
                 <ReceiptDetail
@@ -787,7 +836,7 @@ function UtangReceiptModal({
                 ) : null}
                 {receipt?.participants.length ? (
                   <ReceiptDetail
-                    label="Participants"
+                    label="Other participants (not liable)"
                     value={receipt.participants.join(", ")}
                   />
                 ) : null}
@@ -889,6 +938,42 @@ function formatPesos(centavos: number) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+function getTodayDateInput(): string {
+  const today = new Date();
+  return [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function parseDateInput(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const date = new Date(year, month, day, 12);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
+function formatDateInput(value: string, language: "en" | "tl"): string {
+  const date = parseDateInput(value);
+  if (!date) return value;
+  return date.toLocaleDateString(language === "tl" ? "tl-PH" : "en-PH", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 }
 
 const styles = createAdaptiveStyles({
@@ -1086,6 +1171,8 @@ const styles = createAdaptiveStyles({
     backgroundColor: StoreColors.greenSoft,
   },
   reviewItemCopy: { flex: 1, gap: 3 },
+  reviewStockImpact: { color: StoreColors.muted },
+  reviewStockShortfall: { color: StoreColors.red, fontWeight: "700" },
   reviewItemAmount: { color: StoreColors.ink },
   input: {
     padding: 13,

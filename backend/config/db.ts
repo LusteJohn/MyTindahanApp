@@ -10,7 +10,7 @@ import * as SQLite from 'expo-sqlite';
 
 export const DATABASE_NAME = 'mytindahan.db';
 
-export const DATABASE_VERSION = 7;
+export const DATABASE_VERSION = 8;
 
 /**
  * Table names kept in one place so models/services/controllers never

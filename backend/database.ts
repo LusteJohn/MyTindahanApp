@@ -295,6 +295,9 @@ CREATE TABLE IF NOT EXISTS debt_obligations (
   debt_type        TEXT    NOT NULL CHECK (debt_type IN ('INDIVIDUAL', 'SHARED', 'COMMON')),
   group_id         INTEGER,
   description      TEXT,
+  source_reference TEXT,
+  obligation_kind  TEXT    NOT NULL DEFAULT 'PURCHASE'
+                          CHECK (obligation_kind IN ('PURCHASE', 'OPENING_BALANCE')),
   obligation_date  TEXT    NOT NULL DEFAULT (datetime('now')),
   due_date         TEXT,
   total_centavos   INTEGER NOT NULL CHECK (total_centavos >= 0),
@@ -341,6 +344,7 @@ CREATE TABLE IF NOT EXISTS debt_payments (
   debt_account_id   INTEGER NOT NULL,
   amount_centavos   INTEGER NOT NULL CHECK (amount_centavos > 0),
   payment_date      TEXT    NOT NULL DEFAULT (datetime('now')),
+  external_reference TEXT,
   remarks           TEXT,
   recorded_by       INTEGER,
   legacy_payment_id INTEGER UNIQUE,
@@ -433,6 +437,26 @@ export async function initializeDatabase(): Promise<SQLiteDatabase> {
     "TEXT CHECK (gender IN ('male', 'female') OR gender IS NULL)"
   );
   await ensureColumn(db, 'products', 'image_uri', 'TEXT');
+  await ensureColumn(db, 'debt_obligations', 'source_reference', 'TEXT');
+  await ensureColumn(
+    db,
+    'debt_obligations',
+    'obligation_kind',
+    "TEXT NOT NULL DEFAULT 'PURCHASE' CHECK (obligation_kind IN ('PURCHASE', 'OPENING_BALANCE'))"
+  );
+  await ensureColumn(db, 'debt_payments', 'external_reference', 'TEXT');
+  await db.execAsync(`
+    UPDATE debt_obligations
+       SET obligation_kind = 'OPENING_BALANCE'
+     WHERE legacy_utang_id IS NULL
+       AND (SELECT COUNT(*) FROM debt_obligation_items i
+             WHERE i.obligation_id = debt_obligations.id) = 1
+       AND EXISTS (
+         SELECT 1 FROM debt_obligation_items i
+          WHERE i.obligation_id = debt_obligations.id
+            AND i.product_id IS NULL
+       );
+  `);
 
   // PRAGMA statements do not support bind parameters, so the (trusted,
   // numeric) version constant is inlined directly.
