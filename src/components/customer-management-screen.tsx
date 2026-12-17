@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   FlatList,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -43,6 +44,7 @@ import { useColorScheme } from "@/hooks/use-color-scheme";
 import { StoreHeader } from "@/components/store-header";
 import { resolveProductImageSource } from "@/constants/product-images";
 import { routes } from "@backend/routes";
+import { requireOptionalNativeModule } from "expo-modules-core";
 import type { Customer, CustomerGender } from "@backend/models/Customer";
 import type { CustomerGroup } from "@backend/models/CustomerGroup";
 import type { CustomerGroupMember } from "@backend/models/CustomerGroupMember";
@@ -2208,6 +2210,8 @@ function DebtDetailsModal({
   onClose: () => void;
 }) {
   const { language } = useAppLanguage();
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [ledger, setLedger] = useState<DebtCustomerLedger | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -2262,6 +2266,54 @@ function DebtDetailsModal({
     currentLedger?.payments.filter(
       (payment) => getDateKey(payment.payment_date) === activeDate,
     ) ?? [];
+
+  async function exportReport() {
+    if (!customer || !currentLedger) return;
+
+    setExporting(true);
+    setExportError(null);
+    try {
+      if (
+        Platform.OS !== "web" &&
+        (!requireOptionalNativeModule("ExpoPrint") ||
+          !requireOptionalNativeModule("ExpoSharing"))
+      ) {
+        throw new Error(
+          "PDF export needs a rebuilt app. Rebuild and reinstall the development app, then try again.",
+        );
+      }
+
+      const Print = await import("expo-print");
+      const report = buildUtangReport(customer, currentLedger, language);
+      const { uri } = await Print.printToFileAsync({
+        html: report.html,
+        width: 226,
+        height: report.height,
+      });
+
+      if (Platform.OS !== "web") {
+        const Sharing = await import("expo-sharing");
+        const available = await Sharing.isAvailableAsync();
+        if (!available) {
+          throw new Error("File sharing is not available on this device.");
+        }
+        await Sharing.shareAsync(uri, {
+          dialogTitle: "Export utang report",
+          mimeType: "application/pdf",
+          UTI: ".pdf",
+        });
+      }
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setExportError(
+        /Cannot find native module 'Expo(?:Print|Sharing)'/.test(message)
+          ? "PDF export needs a rebuilt app. Rebuild and reinstall the development app, then try again."
+          : message,
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -2507,7 +2559,34 @@ function DebtDetailsModal({
             )}
           </ScrollView>
 
+          {exportError ? (
+            <ThemedText
+              type="small"
+              style={[styles.errorText, styles.exportError]}>
+              Could not export PDF: {exportError}
+            </ThemedText>
+          ) : null}
           <View style={styles.modalFooter}>
+            <Pressable
+              onPress={exportReport}
+              disabled={!currentLedger || exporting}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.footerButton,
+                styles.footerButtonOutline,
+                (!currentLedger || exporting) && styles.disabledButton,
+                pressed && !exporting && styles.pressed,
+              ]}>
+              {exporting ? (
+                <ActivityIndicator color={BRAND_PURPLE} />
+              ) : (
+                <ThemedText
+                  type="smallBold"
+                  style={{ color: BRAND_PURPLE }}>
+                  Export PDF
+                </ThemedText>
+              )}
+            </Pressable>
             <Pressable
               onPress={onClose}
               style={({ pressed }) => [
@@ -2562,6 +2641,144 @@ function getDateKey(value: string): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function buildUtangReport(
+  customer: Customer,
+  ledger: DebtCustomerLedger,
+  language: "en" | "tl",
+): { html: string; height: number } {
+  const escapeHtml = (value: string) =>
+    value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  const t = (value: string) => escapeHtml(translateText(value, language));
+  const wrappedLines = (value: string) => Math.max(1, Math.ceil(value.length / 30));
+  const totalOwed = ledger.obligations.reduce(
+    (total, obligation) => total + obligation.total_centavos,
+    0,
+  );
+  const totalPayments = ledger.payments.reduce(
+    (total, payment) => total + payment.amount_centavos,
+    0,
+  );
+  const obligationHtml = ledger.obligations
+    .map((obligation) => {
+      const items = ledger.items.filter(
+        (item) => item.obligation_id === obligation.id,
+      );
+      return `
+        <section class="record">
+          <div class="row"><strong>${escapeHtml(obligation.reference_number)}</strong><strong>${formatPesos(obligation.total_centavos)}</strong></div>
+          <div class="muted">${escapeHtml(formatDate(obligation.obligation_date, language))} · ${escapeHtml(obligation.debt_type)}</div>
+          ${obligation.description ? `<div>${escapeHtml(obligation.description)}</div>` : ""}
+          ${obligation.due_date ? `<div class="muted">${t("Due:")} ${escapeHtml(formatDate(obligation.due_date, language))}</div>` : ""}
+          ${obligation.participants.length ? `<div class="muted">${t("Participants:")} ${escapeHtml(obligation.participants.join(", "))}</div>` : ""}
+          ${items
+            .map(
+              (item) => `
+                <div class="item">
+                  <div class="row"><span>${escapeHtml(item.product_name)}</span><strong>${formatPesos(item.line_total_centavos)}</strong></div>
+                  <div class="muted">${escapeHtml(String(item.quantity))} × ${formatPesos(item.unit_price_centavos)} · ${t("Paid")} ${formatPesos(item.paid_centavos)} · ${t("Left")} ${formatPesos(item.remaining_centavos)}</div>
+                </div>`,
+            )
+            .join("")}
+          <div class="row total-row"><span>Record balance</span><strong>${formatPesos(obligation.remaining_centavos)}</strong></div>
+        </section>`;
+    })
+    .join("");
+  const paymentHtml = ledger.payments
+    .map(
+      (payment) => `
+        <div class="payment">
+          <div class="row"><span>${escapeHtml(formatDate(payment.payment_date, language))}</span><strong>${formatPesos(payment.amount_centavos)}</strong></div>
+          <div class="muted">${escapeHtml(payment.allocation_summary ?? payment.remarks ?? "Payment received")}</div>
+        </div>`,
+    )
+    .join("");
+  const generatedAt = new Date().toLocaleString(
+    language === "tl" ? "tl-PH" : "en-PH",
+  );
+  const lineEstimate =
+    22 +
+    ledger.obligations.reduce((count, obligation) => {
+      const items = ledger.items.filter(
+        (item) => item.obligation_id === obligation.id,
+      );
+      return (
+        count +
+        7 +
+        (obligation.description
+          ? wrappedLines(obligation.description)
+          : 0) +
+        obligation.participants.length +
+        items.reduce(
+          (itemCount, item) =>
+            itemCount + 3 + wrappedLines(item.product_name),
+          0,
+        )
+      );
+    }, 0) +
+    ledger.payments.reduce(
+      (count, payment) =>
+        count +
+        2 +
+        wrappedLines(
+          payment.allocation_summary ?? payment.remarks ?? "Payment received",
+        ),
+      0,
+    );
+
+  return {
+    height: Math.max(600, lineEstimate * 18),
+    html: `<!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <style>
+            @page { size: 80mm auto; margin: 0; }
+            * { box-sizing: border-box; }
+            body { width: 80mm; margin: 0; padding: 6mm 5mm; color: #17231d; font: 11px/1.45 "Courier New", monospace; }
+            h1 { margin: 0; font-size: 15px; letter-spacing: 1px; text-align: center; }
+            .center { text-align: center; }
+            .muted { color: #58665f; font-size: 10px; overflow-wrap: anywhere; }
+            .rule { margin: 10px 0; border-top: 1px dashed #58665f; }
+            .row { display: flex; justify-content: space-between; gap: 8px; }
+            .record, .payment { padding: 7px 0; border-bottom: 1px dashed #aab4ae; }
+            .item { padding: 5px 0 0 8px; }
+            .total-row { margin-top: 6px; }
+            .summary { margin: 8px 0; }
+            .footer { margin-top: 16px; text-align: center; }
+          </style>
+        </head>
+        <body>
+          <h1>${t("UTANG REPORT")}</h1>
+          <div class="center">${t("CUSTOMER LEDGER")}</div>
+          <div class="rule"></div>
+          <div><strong>${escapeHtml(customer.first_name)} ${escapeHtml(customer.last_name)}</strong></div>
+          ${customer.contact_number ? `<div class="muted">${t("Contact:")} ${escapeHtml(customer.contact_number)}</div>` : ""}
+          <div class="muted">${t("Generated:")} ${escapeHtml(generatedAt)}</div>
+          <div class="rule"></div>
+          <div class="summary">
+            <div class="row"><span>${t("Total utang")}</span><strong>${formatPesos(totalOwed)}</strong></div>
+            <div class="row"><span>${t("Payments received")}</span><strong>${formatPesos(totalPayments)}</strong></div>
+            <div class="row"><strong>${t("Outstanding")}</strong><strong>${formatPesos(ledger.outstanding_centavos)}</strong></div>
+          </div>
+          <div class="rule"></div>
+          <strong>${t("UTANG RECORDS")} (${ledger.obligations.length})</strong>
+          ${obligationHtml || `<div class="muted">${t("No utang records.")}</div>`}
+          <div class="rule"></div>
+          <strong>${t("PAYMENTS")} (${ledger.payments.length})</strong>
+          ${paymentHtml || `<div class="muted">${t("No payments recorded.")}</div>`}
+          <div class="rule"></div>
+          <div class="row"><strong>${t("AMOUNT STILL OWED")}</strong><strong>${formatPesos(ledger.outstanding_centavos)}</strong></div>
+          <div class="footer">${t("Keep this receipt for your records.")}</div>
+        </body>
+      </html>`,
+  };
 }
 
 const styles = createAdaptiveStyles({
@@ -2682,6 +2899,8 @@ const styles = createAdaptiveStyles({
     gap: 8,
   },
   errorText: { color: RED, textAlign: "center" },
+  exportError: { marginHorizontal: 20, marginTop: 6 },
+  disabledButton: { opacity: 0.6 },
   retryButton: { paddingVertical: 4 },
   sectionTitle: {
     color: INK,
