@@ -369,14 +369,9 @@ export default function BuyScreen() {
                 <ThemedText
                   type="smallBold"
                   style={styles.productName}
+                  numberOfLines={1}
                   translate={false}>
                   {selectedCustomer.first_name} {selectedCustomer.last_name}
-                </ThemedText>
-                <ThemedText
-                  type="small"
-                  style={styles.muted}
-                  translate={false}>
-                  {selectedCustomer.customer_code}
                   {selectedCustomer.contact_number
                     ? ` · ${selectedCustomer.contact_number}`
                     : ""}
@@ -437,9 +432,11 @@ export default function BuyScreen() {
                 ) : null}
               </>
             )}
+            {!selectedCustomer ? (
             <ThemedText type="small" style={styles.customerHint}>
               Customer purchases are saved as cash sales. For credit, use Utang.
             </ThemedText>
+            ) : null}
           </View>
           <View style={styles.searchBox}>
             <ThemedText style={styles.searchIcon}>⌕</ThemedText>
@@ -803,6 +800,7 @@ const styles = createAdaptiveStyles({
   },
   productListViewport: {
     flex: 1,
+    minHeight: 140,
   },
   productList: {
     flexGrow: 1,
@@ -811,10 +809,10 @@ const styles = createAdaptiveStyles({
     paddingBottom: 12,
   },
   customerCard: {
-    gap: 8,
+    gap: 4,
     marginHorizontal: 16,
     marginTop: 12,
-    padding: 12,
+    padding: 10,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: StoreColors.line,
