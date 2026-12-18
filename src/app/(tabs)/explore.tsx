@@ -38,6 +38,12 @@ const SHORTCUTS = [
     subtitle: 'Review sales and manage your store team.',
     route: '/manage',
   },
+  {
+    image: require('@/assets/images/sale_&_staff.png'),
+    title: 'Customer purchases',
+    subtitle: 'Review products and totals purchased by each customer.',
+    route: '/customer-purchases',
+  },
 ] as const;
 
 export default function ExploreScreen() {

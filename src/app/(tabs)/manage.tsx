@@ -10,7 +10,7 @@ import {
 import { LocalizedTextInput as TextInput } from "@/components/localized-text-input";
 import { useAppAlert } from "@/components/app-language-provider";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 
 import { ThemedText } from "@/components/themed-text";
@@ -28,6 +28,7 @@ import {
 } from "@/constants/theme";
 import { StoreHeader } from "@/components/store-header";
 import type { Category } from "@backend/models/Category";
+import type { Customer } from "@backend/models/Customer";
 import type { Product } from "@backend/models/Product";
 import type { PurchaseOrder } from "@backend/models/PurchaseOrder";
 import type { PurchaseOrderItem } from "@backend/models/PurchaseOrderItem";
@@ -129,8 +130,17 @@ const emptyValues: Record<FormSection, Values> = {
 export default function ManageScreen() {
   const showAlert = useAppAlert();
   useColorScheme();
-  const [section, setSection] = useState<Section>("categories");
+  const { section: requestedSection } = useLocalSearchParams<{
+    section?: string;
+  }>();
+  const initialSection = Array.isArray(requestedSection)
+    ? requestedSection[0]
+    : requestedSection;
+  const [section, setSection] = useState<Section>(
+    initialSection === "sales" ? "sales" : "categories",
+  );
   const [categories, setCategories] = useState<Category[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [orderItems, setOrderItems] = useState<PurchaseOrderItem[]>([]);
@@ -166,7 +176,7 @@ export default function ManageScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [categoryRes, supplierRes, orderRes, orderItemRes, saleRes, saleItemRes, userRes, productRes] =
+      const [categoryRes, supplierRes, orderRes, orderItemRes, saleRes, saleItemRes, userRes, productRes, customerRes] =
         await Promise.all([
           routes.categories.list(),
           routes.suppliers.list(),
@@ -176,6 +186,7 @@ export default function ManageScreen() {
           routes.saleItems.list(),
           routes.users.list(),
           routes.products.list(),
+          routes.customers.list(),
         ]);
       const failed = [
         categoryRes,
@@ -186,6 +197,7 @@ export default function ManageScreen() {
         saleItemRes,
         userRes,
         productRes,
+        customerRes,
       ].find((result) => !result.ok);
       if (failed && !failed.ok) throw new Error(failed.error);
       if (categoryRes.ok) setCategories(categoryRes.data);
@@ -196,6 +208,7 @@ export default function ManageScreen() {
       if (saleItemRes.ok) setSaleItems(saleItemRes.data);
       if (userRes.ok) setUsers(userRes.data);
       if (productRes.ok) setProducts(productRes.data);
+      if (customerRes.ok) setCustomers(customerRes.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -206,8 +219,9 @@ export default function ManageScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (initialSection === "sales") setSection("sales");
       load();
-    }, [load]),
+    }, [initialSection, load]),
   );
 
   function startCreate(target: FormSection) {
@@ -690,11 +704,22 @@ export default function ManageScreen() {
                 <AddButton label="Record sale" onPress={openSaleForm} />
                 {sales.map((sale) => {
                   const items = saleItems.filter((item) => item.sale_id === sale.id);
+                  const customer = customers.find(
+                    (entry) => entry.id === sale.customer_id,
+                  );
                   return (
                     <View key={sale.id} style={styles.recordRow}>
                       <View style={styles.rowTop}>
                         <View style={styles.rowMain}>
                           <ThemedText type="smallBold" style={styles.rowTitle} translate={false}>{sale.transaction_number}</ThemedText>
+                          {customer ? (
+                            <ThemedText
+                              type="smallBold"
+                              style={styles.rowSubtitle}
+                              translate={false}>
+                              {customer.first_name} {customer.last_name}
+                            </ThemedText>
+                          ) : null}
                           <ThemedText type="small" style={styles.rowSubtitle}>
                             {sale.transaction_date.slice(0, 10)} · {sale.sale_type} · {items.length} items
                           </ThemedText>
