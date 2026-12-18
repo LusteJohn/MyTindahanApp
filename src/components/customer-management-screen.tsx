@@ -13,11 +13,14 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import * as Linking from "expo-linking";
 import {
   LocalizedImage as Image,
   LocalizedPressable as Pressable,
 } from "@/components/localized-controls";
 import { LocalizedTextInput as TextInput } from "@/components/localized-text-input";
+import { getDatabase } from "@backend/database";
+import { DATABASE_VERSION, TABLES } from "@backend/config/db";
 import {
   translateText,
   useAppAlert,
@@ -67,6 +70,7 @@ type Tab = "customers" | "groups" | "utang";
 type CustomerManagementMode = "customers" | "utang";
 type DebtAccountFilter = "ALL" | "OWES" | "PAID" | "OVERDUE";
 type DebtAccountSort = "BALANCE" | "OLDEST" | "RECENT";
+type ReportRange = "ALL" | "DAY" | "CUSTOM";
 
 interface PaymentAllocationPreview {
   itemId: number;
@@ -85,6 +89,12 @@ interface PaymentReceiptData {
   remarks: string | null;
   allocations: PaymentAllocationPreview[];
   remainingBalanceCentavos: number;
+}
+
+interface UtangReportRange {
+  startDate: string | null;
+  endDate: string | null;
+  label: string;
 }
 
 let BRAND_PURPLE = StoreColors.primary;
@@ -139,6 +149,8 @@ export function CustomerManagementScreen({
   );
   const [search, setSearch] = useState("");
   const [utangSearch, setUtangSearch] = useState("");
+  const [backupInProgress, setBackupInProgress] = useState(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [groups, setGroups] = useState<CustomerGroup[]>([]);
@@ -183,10 +195,71 @@ export function CustomerManagementScreen({
   );
 
   const filteredCustomers = customers.filter((c) =>
-    `${c.first_name} ${c.last_name} ${c.customer_code}`
+    `${c.first_name} ${c.last_name} ${c.customer_code} ${c.contact_number ?? ""}`
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
   );
+
+  async function exportStoreBackup() {
+    setBackupInProgress(true);
+    setBackupError(null);
+    try {
+      const db = await getDatabase();
+      const tables: Record<string, unknown[]> = {};
+      await db.withTransactionAsync(async () => {
+        for (const tableName of Object.values(TABLES)) {
+          tables[tableName] =
+            tableName === TABLES.users
+              ? await db.getAllAsync(
+                  `SELECT id, name, role, created_at, updated_at FROM "${tableName}"`,
+                )
+              : await db.getAllAsync(`SELECT * FROM "${tableName}"`);
+        }
+      });
+      const backup = JSON.stringify(
+        {
+          format: "mytindahan-business-data",
+          formatVersion: 1,
+          databaseVersion: DATABASE_VERSION,
+          exportedAt: new Date().toISOString(),
+          tables,
+        },
+        null,
+        2,
+      );
+      const filename = `mytindahan-backup-${getTodayDateKey()}.json`;
+      if (Platform.OS === "web") {
+        const blob = new Blob([backup], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = filename;
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        // Keep FileSystem native evaluation out of web bundles.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { File, Paths } = require("expo-file-system") as typeof import("expo-file-system");
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const Sharing = require("expo-sharing") as typeof import("expo-sharing");
+        if (!(await Sharing.isAvailableAsync())) {
+          throw new Error("File sharing is not available on this device.");
+        }
+        const file = new File(Paths.cache, filename);
+        file.create({ overwrite: true });
+        await file.write(backup);
+        await Sharing.shareAsync(file.uri, {
+          dialogTitle: "Back up store data",
+          mimeType: "application/json",
+          UTI: "public.json",
+        });
+      }
+    } catch (caught) {
+      setBackupError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBackupInProgress(false);
+    }
+  }
 
   const reload = () => {
     setRefreshing(true);
@@ -248,7 +321,7 @@ export function CustomerManagementScreen({
               style={styles.searchInput}
               value={search}
               onChangeText={setSearch}
-              placeholder="Search customers"
+              placeholder={tab === "groups" ? "Search groups" : "Search customers"}
               placeholderTextColor={MUTED}
               returnKeyType="search"
             />
@@ -259,14 +332,44 @@ export function CustomerManagementScreen({
           <PillButton
             label="Customers"
             active={tab === "customers"}
-            onPress={() => setTab("customers")}
+            onPress={() => {
+              setTab("customers");
+              setSearch("");
+            }}
           />
           <PillButton
             label="Groups"
             active={tab === "groups"}
-            onPress={() => setTab("groups")}
+            onPress={() => {
+              setTab("groups");
+              setSearch("");
+            }}
           />
         </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={exportStoreBackup}
+          disabled={backupInProgress}
+          style={({ pressed }) => [
+            styles.backupButton,
+            pressed && !backupInProgress && styles.pressed,
+          ]}>
+          {backupInProgress ? (
+            <ActivityIndicator color={BRAND_PURPLE} />
+          ) : (
+            <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+              Export store backup (JSON)
+            </ThemedText>
+          )}
+        </Pressable>
+        <ThemedText type="small" style={styles.backupDescription}>
+          Includes store records and financial history; excludes login credentials.
+        </ThemedText>
+        {backupError ? (
+          <ThemedText type="small" style={styles.errorText}>
+            Could not export backup: {backupError}
+          </ThemedText>
+        ) : null}
       </>
     ) : undefined;
 
@@ -343,13 +446,24 @@ export function CustomerManagementScreen({
                 ListEmptyComponent={
                   <View style={styles.center}>
                     <ThemedText type="small" style={{ color: MUTED }}>
-                      No customers yet. Tap + to add one.
+                      {search.trim()
+                        ? "No customers match your search. Try another name, code, or phone."
+                        : "No customers yet. Tap + to add one."}
                     </ThemedText>
+                    {search.trim() ? (
+                      <Pressable
+                        onPress={() => setSearch("")}
+                        style={styles.retryButton}>
+                        <ThemedText type="linkPrimary">Clear search</ThemedText>
+                      </Pressable>
+                    ) : null}
                   </View>
                 }
                 renderItem={({ item }) => (
                   <CustomerRow
                     customer={item}
+                    onCall={() => contactCustomer(item.contact_number, "tel")}
+                    onMessage={() => contactCustomer(item.contact_number, "sms")}
                     onEdit={() => {
                       setEditingCustomer(item);
                       setCustomerForm(true);
@@ -370,6 +484,8 @@ export function CustomerManagementScreen({
                   setEditingGroup(null);
                   setGroupForm(true);
                 }}
+                search={search}
+                onClearSearch={() => setSearch("")}
                 onEdit={(g) => {
                   setEditingGroup(g);
                   setGroupForm(true);
@@ -404,6 +520,7 @@ export function CustomerManagementScreen({
       <CustomerFormModal
         visible={customerForm}
         customer={editingCustomer}
+        customers={customers}
         onClose={() => setCustomerForm(false)}
         onSaved={() => {
           setCustomerForm(false);
@@ -473,6 +590,25 @@ export function CustomerManagementScreen({
     );
   }
 
+  async function contactCustomer(
+    contactNumber: string | null,
+    action: "tel" | "sms",
+  ) {
+    const digits = normalizePhone(contactNumber ?? "");
+    if (!digits) return;
+    const phone = contactNumber?.trim().startsWith("+")
+      ? `+${digits}`
+      : digits;
+    try {
+      await Linking.openURL(`${action}:${phone}`);
+    } catch (caught) {
+      showAlert(
+        action === "tel" ? "Unable to call customer" : "Unable to message customer",
+        caught instanceof Error ? caught.message : String(caught),
+      );
+    }
+  }
+
   function confirmDeleteGroup(group: CustomerGroup) {
     showAlert(
       "Delete group",
@@ -521,19 +657,19 @@ function PillButton({
 
 function CustomerRow({
   customer,
+  onCall,
+  onMessage,
   onEdit,
   onDelete,
 }: {
   customer: Customer;
+  onCall: () => void;
+  onMessage: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   return (
-    <Pressable
-      onPress={onEdit}
-      onLongPress={onDelete}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-    >
+    <View style={styles.customerRow}>
       <View style={styles.productAvatar}>
         {customer.gender ? (
           <Image
@@ -548,32 +684,70 @@ function CustomerRow({
           </ThemedText>
         )}
       </View>
-      <View style={styles.rowMiddle}>
-        <ThemedText
-          type="smallBold"
-          style={styles.productName}
-          numberOfLines={1}
-          translate={false}>
-          {customer.first_name} {customer.last_name}
-        </ThemedText>
-        <ThemedText type="small" style={{ color: MUTED }} translate={false}>
-          {customer.customer_code}
-          {customer.contact_number ? `  ·  ${customer.contact_number}` : ""}
-        </ThemedText>
-      </View>
-      <View style={styles.rowRight}>
-        <ThemedText type="small" style={{ color: MUTED }}>
-          ₱{customer.credit_limit.toFixed(0)} limit
-        </ThemedText>
-        <ThemedText style={styles.chevron}>›</ThemedText>
-      </View>
-    </Pressable>
+      <Pressable
+        onPress={onEdit}
+        onLongPress={onDelete}
+        accessibilityRole="button"
+        accessibilityLabel={`Edit ${customer.first_name} ${customer.last_name}`}
+        style={({ pressed }) => [
+          styles.customerRowMain,
+          pressed && styles.rowPressed,
+        ]}>
+        <View style={styles.rowMiddle}>
+          <ThemedText
+            type="smallBold"
+            style={styles.productName}
+            numberOfLines={1}
+            translate={false}>
+            {customer.first_name} {customer.last_name}
+          </ThemedText>
+          <ThemedText type="small" style={{ color: MUTED }} translate={false}>
+            {customer.customer_code}
+          </ThemedText>
+          {customer.contact_number ? (
+            <ThemedText type="small" style={{ color: MUTED }} translate={false}>
+              {customer.contact_number}
+            </ThemedText>
+          ) : null}
+        </View>
+        <View style={styles.rowRight}>
+          <ThemedText type="small" style={{ color: MUTED }}>
+            ₱{customer.credit_limit.toFixed(0)} limit
+          </ThemedText>
+          <ThemedText style={styles.chevron}>›</ThemedText>
+        </View>
+      </Pressable>
+      {customer.contact_number ? (
+        <View style={styles.customerContactActions}>
+          <Pressable
+            onPress={onCall}
+            accessibilityRole="button"
+            accessibilityLabel={`Call ${customer.first_name} ${customer.last_name}`}
+            style={styles.customerContactButton}>
+            <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+              Call
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            onPress={onMessage}
+            accessibilityRole="button"
+            accessibilityLabel={`Message ${customer.first_name} ${customer.last_name}`}
+            style={styles.customerContactButton}>
+            <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+              Message
+            </ThemedText>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 function GroupsTab({
   groups,
   customers,
+  search,
+  onClearSearch,
   listHeader,
   refreshing,
   onRefresh,
@@ -583,6 +757,8 @@ function GroupsTab({
 }: {
   groups: CustomerGroup[];
   customers: Customer[];
+  search: string;
+  onClearSearch: () => void;
   listHeader: ReactElement | undefined;
   refreshing: boolean;
   onRefresh: () => void;
@@ -598,6 +774,36 @@ function GroupsTab({
   const [addingMember, setAddingMember] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<number | null>(null);
   const [savingMember, setSavingMember] = useState(false);
+  const [memberCounts, setMemberCounts] = useState<Record<number, number>>({});
+
+  useEffect(() => {
+    let active = true;
+    routes.customerGroupMembers
+      .list()
+      .then((result) => {
+        if (!active) return;
+        if (!result.ok) {
+          showAlert("Error", result.error);
+          return;
+        }
+        const counts: Record<number, number> = {};
+        for (const member of result.data) {
+          counts[member.group_id] = (counts[member.group_id] ?? 0) + 1;
+        }
+        setMemberCounts(counts);
+      })
+      .catch((caught: unknown) => {
+        if (active) {
+          showAlert(
+            "Error",
+            caught instanceof Error ? caught.message : String(caught),
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [groups, showAlert]);
 
   useFocusEffect(
     useCallback(() => {
@@ -637,6 +843,7 @@ function GroupsTab({
       const refreshed = await routes.customerGroupMembers.listByGroup(groupId);
       if (refreshed.ok) {
         setMembers((prev) => ({ ...prev, [groupId]: refreshed.data }));
+        setMemberCounts((prev) => ({ ...prev, [groupId]: refreshed.data.length }));
       }
       setAddingMember(false);
       setSelectedCustomer(null);
@@ -670,6 +877,7 @@ function GroupsTab({
     const refreshed = await routes.customerGroupMembers.listByGroup(groupId);
     if (refreshed.ok) {
       setMembers((prev) => ({ ...prev, [groupId]: refreshed.data }));
+      setMemberCounts((prev) => ({ ...prev, [groupId]: refreshed.data.length }));
     }
   }
 
@@ -685,19 +893,36 @@ function GroupsTab({
         );
   const selectedMembers =
     activeGroupId === null ? [] : (members[activeGroupId] ?? []);
+  const { language } = useAppLanguage();
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const visibleGroups = groups.filter((group) =>
+    `${group.group_name} ${group.description ?? ""}`
+      .toLocaleLowerCase()
+      .includes(normalizedSearch),
+  );
 
   return (
     <>
       <FlatList
-        data={groups}
+        data={visibleGroups}
         keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.listContent}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={
           <View style={styles.center}>
             <ThemedText type="small" style={{ color: MUTED }}>
-              No groups yet. Tap + to create one.
+              {normalizedSearch
+                ? "No groups match your search. Try another group name."
+                : "No groups yet. Tap + to create one."}
             </ThemedText>
+            {normalizedSearch ? (
+              <Pressable
+                onPress={onClearSearch}
+                accessibilityRole="button"
+                style={styles.retryButton}>
+                <ThemedText type="linkPrimary">Clear search</ThemedText>
+              </Pressable>
+            ) : null}
           </View>
         }
         refreshing={refreshing}
@@ -718,13 +943,20 @@ function GroupsTab({
                 <ThemedText type="smallBold" style={styles.productName} translate={false}>
                   {item.group_name}
                 </ThemedText>
-                <ThemedText
-                  type="small"
-                  style={{ color: MUTED }}
-                  numberOfLines={1}
-                  translate={item.description == null}>
-                  {item.description ?? "No description"}
-                </ThemedText>
+                <View style={styles.groupCardMeta}>
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    {`${memberCounts[item.id] ?? 0} ${translateText("members", language)}`}
+                  </ThemedText>
+                  {item.description ? (
+                    <ThemedText
+                      type="small"
+                      style={{ color: MUTED }}
+                      numberOfLines={1}
+                      translate={false}>
+                      {item.description}
+                    </ThemedText>
+                  ) : null}
+                </View>
               </View>
               <View style={styles.rowRight}>
                 <ThemedText style={styles.chevron}>›</ThemedText>
@@ -843,6 +1075,10 @@ function GroupsTab({
               ) : (
                 selectedGroup ? (
                   <View style={styles.groupDetail}>
+                    <ThemedText type="small" style={styles.groupOwnershipNote}>
+                      Group membership is for organization only. The responsible
+                      debtor is recorded on each debt.
+                    </ThemedText>
                     <ThemedText
                       type="smallBold"
                       style={styles.memberSectionTitle}
@@ -1229,6 +1465,26 @@ function UtangTab({
               ? "Use either action above to record a product utang or an existing balance."
               : "Try another search or filter to see more accounts."}
           </ThemedText>
+          {debtAccounts.length === 0 ? (
+            <View style={styles.emptyStateActions}>
+              <Pressable
+                onPress={onAdd}
+                accessibilityRole="button"
+                style={styles.emptyStateAction}>
+                <ThemedText type="smallBold" style={{ color: "#FFFFFF" }}>
+                  Record a debt
+                </ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={onAddOpeningBalance}
+                accessibilityRole="button"
+                style={[styles.emptyStateAction, styles.emptyStateActionOutline]}>
+                <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                  Add existing balance
+                </ThemedText>
+              </Pressable>
+            </View>
+          ) : null}
           {debtAccounts.length > 0 ? (
             <Pressable
               onPress={() => {
@@ -1387,20 +1643,79 @@ function inputStyle(theme: ReturnType<typeof useTheme>) {
   return [styles.input, { color: INK }];
 }
 
+function normalizePhone(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+function areSimilarCustomerNames(first: string, second: string): boolean {
+  const normalize = (value: string) =>
+    value
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .replace(/\s+/g, " ");
+  const normalizedFirst = normalize(first);
+  const normalizedSecond = normalize(second);
+  if (!normalizedFirst || !normalizedSecond) return false;
+  if (normalizedFirst === normalizedSecond) return true;
+  if (
+    normalizedFirst.split(" ").reverse().join(" ") === normalizedSecond
+  ) {
+    return true;
+  }
+  if (Math.abs(normalizedFirst.length - normalizedSecond.length) > 1) {
+    return false;
+  }
+  const distance: number[][] = Array.from(
+    { length: normalizedFirst.length + 1 },
+    () => Array(normalizedSecond.length + 1).fill(0),
+  );
+  for (let row = 0; row <= normalizedFirst.length; row += 1) {
+    distance[row][0] = row;
+  }
+  for (let column = 0; column <= normalizedSecond.length; column += 1) {
+    distance[0][column] = column;
+  }
+  for (let row = 1; row <= normalizedFirst.length; row += 1) {
+    for (let column = 1; column <= normalizedSecond.length; column += 1) {
+      const replacementCost =
+        normalizedFirst[row - 1] === normalizedSecond[column - 1] ? 0 : 1;
+      distance[row][column] = Math.min(
+        distance[row - 1][column] + 1,
+        distance[row][column - 1] + 1,
+        distance[row - 1][column - 1] + replacementCost,
+      );
+    }
+  }
+  return distance[normalizedFirst.length][normalizedSecond.length] <= 1;
+}
+
+function getTodayDateKey(): string {
+  const today = new Date();
+  return [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
 function CustomerFormModal({
   visible,
   customer,
+  customers,
   onClose,
   onSaved,
   onDelete,
 }: {
   visible: boolean;
   customer: Customer | null;
+  customers: Customer[];
   onClose: () => void;
   onSaved: () => void;
   onDelete: (c: Customer) => void;
 }) {
-  const { language } = useAppLanguage();
   const theme = useTheme();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -1421,6 +1736,22 @@ function CustomerFormModal({
     setAddress(customer?.address ?? "");
     setError(null);
   }
+
+  const duplicateMatches = customers.filter((candidate) => {
+    if (candidate.id === customer?.id) return false;
+    const samePhone =
+      normalizePhone(contact) !== "" &&
+      normalizePhone(contact).length >= 7 &&
+      normalizePhone(candidate.contact_number ?? "") === normalizePhone(contact);
+    const similarName =
+      firstName.trim().length > 0 &&
+      lastName.trim().length > 0 &&
+      areSimilarCustomerNames(
+        `${firstName} ${lastName}`,
+        `${candidate.first_name} ${candidate.last_name}`,
+      );
+    return samePhone || similarName;
+  });
 
   async function handleSave() {
     setError(null);
@@ -1589,6 +1920,41 @@ function CustomerFormModal({
                 placeholderTextColor={MUTED}
               />
             </Field>
+
+            {duplicateMatches.length > 0 ? (
+              <View style={styles.duplicateWarning}>
+                <ThemedText type="smallBold" style={styles.duplicateWarningTitle}>
+                  Possible duplicate customer
+                </ThemedText>
+                <ThemedText type="small" style={styles.duplicateWarningText}>
+                  Check these existing records before saving. You can still add
+                  this customer if they are different people.
+                </ThemedText>
+                {duplicateMatches.map((candidate) => {
+                  const samePhone =
+                    normalizePhone(contact) !== "" &&
+                    normalizePhone(contact).length >= 7 &&
+                    normalizePhone(candidate.contact_number ?? "") ===
+                      normalizePhone(contact);
+                  return (
+                    <View key={candidate.id} style={styles.duplicateMatch}>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.duplicateWarningText}
+                        translate={false}>
+                        {candidate.first_name} {candidate.last_name}
+                      </ThemedText>
+                      <ThemedText type="small" style={styles.duplicateWarningText}>
+                        {samePhone ? "same phone number" : "similar name"}
+                        {candidate.contact_number
+                          ? ` · ${candidate.contact_number}`
+                          : ""}
+                      </ThemedText>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
 
             {error ? (
               <ThemedText type="small" style={styles.errorText}>
@@ -2884,12 +3250,17 @@ function DebtDetailsModal({
   onClose: () => void;
 }) {
   const { language } = useAppLanguage();
+  const theme = useTheme();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [ledger, setLedger] = useState<DebtCustomerLedger | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [selectedDate, setSelectedDate] = useState("all");
+  const [reportRange, setReportRange] = useState<ReportRange>("ALL");
+  const [reportDay, setReportDay] = useState(getTodayDateKey());
+  const [reportStartDate, setReportStartDate] = useState("");
+  const [reportEndDate, setReportEndDate] = useState("");
   const customerId = customer?.id;
 
   useEffect(() => {
@@ -2949,14 +3320,47 @@ function DebtDetailsModal({
   async function exportReport() {
     if (!customer || !currentLedger) return;
 
-    setExporting(true);
     setExportError(null);
+    let startDate: string | null = null;
+    let endDate: string | null = null;
+    if (reportRange === "DAY") {
+      if (!isValidDateOnly(reportDay)) {
+        setExportError("Enter a valid day using YYYY-MM-DD.");
+        return;
+      }
+      startDate = reportDay;
+      endDate = reportDay;
+    } else if (reportRange === "CUSTOM") {
+      if (!isValidDateOnly(reportStartDate) || !isValidDateOnly(reportEndDate)) {
+        setExportError("Enter valid start and end dates using YYYY-MM-DD.");
+        return;
+      }
+      if (reportStartDate > reportEndDate) {
+        setExportError("The start date must be on or before the end date.");
+        return;
+      }
+      startDate = reportStartDate;
+      endDate = reportEndDate;
+    }
+
+    const rangeLabel =
+      reportRange === "ALL"
+        ? translateText("All history", language)
+        : reportRange === "DAY"
+          ? formatDate(reportDay, language)
+          : `${formatDate(reportStartDate, language)} – ${formatDate(reportEndDate, language)}`;
+
+    setExporting(true);
     try {
-      const report = buildUtangReport(customer, currentLedger, language);
+      const report = buildUtangReport(customer, currentLedger, language, {
+        startDate,
+        endDate,
+        label: rangeLabel,
+      });
       await printAndSharePdf(
         report.html,
         report.height,
-        "Export full utang ledger",
+        `${translateText("Export utang report", language)} · ${rangeLabel}`,
       );
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
@@ -3032,6 +3436,71 @@ function DebtDetailsModal({
           <ScrollView contentContainerStyle={styles.formContent}>
             {currentLedger ? (
               <>
+                <View style={styles.reportRangeCard}>
+                  <ThemedText type="smallBold" style={styles.sectionTitle}>
+                    Report date range
+                  </ThemedText>
+                  <View style={styles.reportRangeOptions}>
+                    {([
+                      ["ALL", "All history"],
+                      ["DAY", "Single day"],
+                      ["CUSTOM", "Custom period"],
+                    ] as const).map(([value, label]) => (
+                      <PillButton
+                        key={value}
+                        label={label}
+                        active={reportRange === value}
+                        onPress={() => setReportRange(value)}
+                      />
+                    ))}
+                  </View>
+                  {reportRange === "DAY" ? (
+                    <Field label="Report day (YYYY-MM-DD)">
+                      <TextInput
+                        style={inputStyle(theme)}
+                        value={reportDay}
+                        onChangeText={setReportDay}
+                        placeholder="YYYY-MM-DD"
+                        accessibilityLabel="Report day"
+                        placeholderTextColor={MUTED}
+                        maxLength={10}
+                      />
+                    </Field>
+                  ) : reportRange === "CUSTOM" ? (
+                    <View style={styles.reportDatesRow}>
+                      <View style={styles.flex}>
+                        <Field label="From (YYYY-MM-DD)">
+                          <TextInput
+                            style={inputStyle(theme)}
+                            value={reportStartDate}
+                            onChangeText={setReportStartDate}
+                            placeholder="YYYY-MM-DD"
+                            accessibilityLabel="Report start date"
+                            placeholderTextColor={MUTED}
+                            maxLength={10}
+                          />
+                        </Field>
+                      </View>
+                      <View style={styles.flex}>
+                        <Field label="To (YYYY-MM-DD)">
+                          <TextInput
+                            style={inputStyle(theme)}
+                            value={reportEndDate}
+                            onChangeText={setReportEndDate}
+                            placeholder="YYYY-MM-DD"
+                            accessibilityLabel="Report end date"
+                            placeholderTextColor={MUTED}
+                            maxLength={10}
+                          />
+                        </Field>
+                      </View>
+                    </View>
+                  ) : null}
+                  <ThemedText type="small" style={{ color: MUTED }}>
+                    The PDF includes obligations and payments in this range,
+                    and labels the account balance separately.
+                  </ThemedText>
+                </View>
                 <View style={styles.balanceCard}>
                   <ThemedText type="small" style={{ color: MUTED }}>
                     Account balance · all history
@@ -3102,6 +3571,12 @@ function DebtDetailsModal({
                               style={{ color: MUTED }}>
                               {formatDate(obligation.obligation_date, language)} ·{" "}
                               {obligation.debt_type}
+                            </ThemedText>
+                            <ThemedText
+                              type="small"
+                              style={{ color: MUTED }}>
+                              Responsible debtor: {customer?.first_name}{" "}
+                              {customer?.last_name}
                             </ThemedText>
                           </View>
                           <ThemedText
@@ -3326,7 +3801,7 @@ function DebtDetailsModal({
                 <ThemedText
                   type="smallBold"
                   style={{ color: BRAND_PURPLE }}>
-                  Export all-history PDF
+                  Export report PDF
                 </ThemedText>
               )}
             </Pressable>
@@ -3422,6 +3897,15 @@ function getDateKey(value: string): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function isValidDateOnly(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return (
+    Number.isFinite(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
 }
 
 function getQuickPaymentAmounts(outstandingCentavos: number) {
@@ -3706,18 +4190,50 @@ function buildUtangReport(
   customer: Customer,
   ledger: DebtCustomerLedger,
   language: "en" | "tl",
+  range: UtangReportRange,
 ): { html: string; height: number } {
   const t = (value: string) => escapeHtml(translateText(value, language));
   const wrappedLines = (value: string) => Math.max(1, Math.ceil(value.length / 30));
-  const totalOwed = ledger.obligations.reduce(
+  const isInRange = (value: string) => {
+    const date = getDateKey(value);
+    return (
+      (!range.startDate || date >= range.startDate) &&
+      (!range.endDate || date <= range.endDate)
+    );
+  };
+  const obligations = ledger.obligations.filter((item) =>
+    isInRange(item.obligation_date),
+  );
+  const payments = ledger.payments.filter((item) => isInRange(item.payment_date));
+  const totalOwed = obligations.reduce(
     (total, obligation) => total + obligation.total_centavos,
     0,
   );
-  const totalPayments = ledger.payments.reduce(
+  const totalPayments = payments.reduce(
     (total, payment) => total + payment.amount_centavos,
     0,
   );
-  const obligationHtml = ledger.obligations
+  const openingBalance = range.startDate
+    ? Math.max(
+        0,
+        ledger.obligations
+          .filter(
+            (obligation) =>
+              getDateKey(obligation.obligation_date) < range.startDate!,
+          )
+          .reduce((sum, obligation) => sum + obligation.total_centavos, 0) -
+          ledger.payments
+            .filter(
+              (payment) => getDateKey(payment.payment_date) < range.startDate!,
+            )
+            .reduce((sum, payment) => sum + payment.amount_centavos, 0),
+      )
+    : 0;
+  const rangeEndBalance = Math.max(
+    0,
+    openingBalance + totalOwed - totalPayments,
+  );
+  const obligationHtml = obligations
     .map((obligation) => {
       const items = ledger.items.filter(
         (item) => item.obligation_id === obligation.id,
@@ -3731,6 +4247,7 @@ function buildUtangReport(
         <section class="record">
           <div class="row"><strong>${escapeHtml(obligation.reference_number)}</strong><strong>${formatPesos(obligation.total_centavos)}</strong></div>
           <div class="muted">${escapeHtml(formatDate(obligation.obligation_date, language))} · ${escapeHtml(obligation.debt_type)}</div>
+          <div class="muted">${t("Responsible debtor")}: ${escapeHtml(customer.first_name)} ${escapeHtml(customer.last_name)}</div>
           ${obligation.obligation_kind === "OPENING_BALANCE" ? `<div class="muted">${t("Opening balance · not an itemized purchase")}</div>` : ""}
           ${obligation.source_reference ? `<div class="muted">${t("Source/reference:")} ${escapeHtml(obligation.source_reference)}</div>` : ""}
           ${obligation.description ? `<div>${t("Note:")} ${escapeHtml(obligation.description)}</div>` : ""}
@@ -3741,7 +4258,7 @@ function buildUtangReport(
               (item) => `
                 <div class="item">
                   <div class="row"><span>${escapeHtml(item.product_name)}</span><strong>${formatPesos(item.line_total_centavos)}</strong></div>
-                  <div class="muted">${escapeHtml(String(item.quantity))} × ${formatPesos(item.unit_price_centavos)} · ${t("Paid")} ${formatPesos(item.paid_centavos)} · ${t("Left")} ${formatPesos(item.remaining_centavos)}</div>
+                  <div class="muted">${escapeHtml(String(item.quantity))} × ${formatPesos(item.unit_price_centavos)} · ${t("Paid to date")} ${formatPesos(item.paid_centavos)} · ${t("Balance now")} ${formatPesos(item.remaining_centavos)}</div>
                 </div>`,
             )
             .join("") : ""}
@@ -3749,7 +4266,7 @@ function buildUtangReport(
         </section>`;
     })
     .join("");
-  const paymentHtml = ledger.payments
+  const paymentHtml = payments
     .map(
       (payment) => `
         <div class="payment">
@@ -3765,7 +4282,7 @@ function buildUtangReport(
   );
   const lineEstimate =
     22 +
-    ledger.obligations.reduce((count, obligation) => {
+    obligations.reduce((count, obligation) => {
       const items = ledger.items.filter(
         (item) => item.obligation_id === obligation.id,
       );
@@ -3788,7 +4305,7 @@ function buildUtangReport(
           ))
       );
     }, 0) +
-    ledger.payments.reduce(
+    payments.reduce(
       (count, payment) => count + 2 +
         (payment.external_reference
           ? wrappedLines(payment.external_reference)
@@ -3828,21 +4345,22 @@ function buildUtangReport(
           <div class="rule"></div>
           <div><strong>${t("Responsible debtor")}: ${escapeHtml(customer.first_name)} ${escapeHtml(customer.last_name)}</strong></div>
           ${customer.contact_number ? `<div class="muted">${t("Contact:")} ${escapeHtml(customer.contact_number)}</div>` : ""}
+          <div class="muted">${t("Report range:")} ${escapeHtml(range.label)}</div>
           <div class="muted">${t("Generated:")} ${escapeHtml(generatedAt)}</div>
           <div class="rule"></div>
           <div class="summary">
-            <div class="row"><span>${t("Total utang")}</span><strong>${formatPesos(totalOwed)}</strong></div>
-            <div class="row"><span>${t("Payments received")}</span><strong>${formatPesos(totalPayments)}</strong></div>
-            <div class="row"><strong>${t("Outstanding")}</strong><strong>${formatPesos(ledger.outstanding_centavos)}</strong></div>
+            <div class="row"><span>${t("Opening balance at start")}</span><strong>${formatPesos(openingBalance)}</strong></div>
+            <div class="row"><span>${t("Obligations in range")}</span><strong>${formatPesos(totalOwed)}</strong></div>
+            <div class="row"><span>${t("Payments received in range")}</span><strong>${formatPesos(totalPayments)}</strong></div>
+            <div class="row"><strong>${t("Outstanding at period end")}</strong><strong>${formatPesos(rangeEndBalance)}</strong></div>
+            <div class="row"><strong>${t("Current outstanding · all history")}</strong><strong>${formatPesos(ledger.outstanding_centavos)}</strong></div>
           </div>
           <div class="rule"></div>
-          <strong>${t("UTANG RECORDS")} (${ledger.obligations.length})</strong>
+          <strong>${t("UTANG RECORDS")} (${obligations.length})</strong>
           ${obligationHtml || `<div class="muted">${t("No utang records.")}</div>`}
           <div class="rule"></div>
-          <strong>${t("PAYMENTS")} (${ledger.payments.length})</strong>
+          <strong>${t("PAYMENTS")} (${payments.length})</strong>
           ${paymentHtml || `<div class="muted">${t("No payments recorded.")}</div>`}
-          <div class="rule"></div>
-          <div class="row"><strong>${t("AMOUNT STILL OWED")}</strong><strong>${formatPesos(ledger.outstanding_centavos)}</strong></div>
           <div class="footer">${t("Keep this receipt for your records.")}</div>
         </body>
       </html>`,
@@ -3929,6 +4447,24 @@ const styles = createAdaptiveStyles({
   customerHeroImage: { width: 94, height: 110 },
 
   searchWrap: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 },
+  backupButton: {
+    minHeight: 44,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: StoreColors.outline,
+    backgroundColor: StoreColors.surface,
+  },
+  backupDescription: {
+    marginHorizontal: 20,
+    marginBottom: 8,
+    color: MUTED,
+    textAlign: "center",
+  },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -4071,6 +4607,28 @@ const styles = createAdaptiveStyles({
   },
   debtEmptyTitle: { color: INK, textAlign: "center" },
   debtEmptyText: { color: MUTED, textAlign: "center", lineHeight: 18 },
+  emptyStateActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 6,
+  },
+  emptyStateAction: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BRAND_PURPLE,
+    backgroundColor: BRAND_PURPLE,
+  },
+  emptyStateActionOutline: {
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
   debtAccountCard: {
     gap: 12,
     marginHorizontal: 2,
@@ -4116,6 +4674,37 @@ const styles = createAdaptiveStyles({
     borderWidth: 1,
     borderColor: StoreColors.line,
     backgroundColor: "#FFFFFF",
+  },
+  customerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginHorizontal: 2,
+    padding: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: "#FFFFFF",
+  },
+  customerRowMain: {
+    flex: 1,
+    minHeight: 64,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 4,
+  },
+  customerContactActions: { gap: 6 },
+  customerContactButton: {
+    minWidth: 68,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: StoreColors.outline,
+    backgroundColor: StoreColors.surface,
   },
   rowPressed: { opacity: 0.82 },
   rowMiddle: { flex: 1, gap: 3 },
@@ -4177,11 +4766,29 @@ const styles = createAdaptiveStyles({
     gap: 8,
     marginBottom: 8,
   },
+  groupOwnershipNote: {
+    color: BRAND_PURPLE,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: BRAND_LAVENDER,
+  },
+  groupCardMeta: { flex: 1, gap: 3 },
   memberRow: {
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 4,
   },
+  duplicateWarning: {
+    gap: 6,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: StoreColors.amber,
+    backgroundColor: StoreColors.amberSoft,
+  },
+  duplicateWarningTitle: { color: StoreColors.amber },
+  duplicateWarningText: { color: INK },
+  duplicateMatch: { gap: 1 },
   chipsRow: { flexDirection: "row", gap: 8, paddingRight: 8 },
   memberOption: {
     flexDirection: "row",
@@ -4423,6 +5030,20 @@ const styles = createAdaptiveStyles({
     borderRadius: 12,
     backgroundColor: BRAND_LAVENDER,
   },
+  reportRangeCard: {
+    gap: 10,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  reportRangeOptions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  reportDatesRow: { flexDirection: "row", gap: 10 },
   debtDetailHeader: {
     flexDirection: "row",
     alignItems: "flex-start",
