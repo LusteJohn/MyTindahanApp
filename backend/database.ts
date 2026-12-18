@@ -187,6 +187,7 @@ CREATE TABLE IF NOT EXISTS sales (
   id                 INTEGER PRIMARY KEY AUTOINCREMENT,
   transaction_number TEXT    NOT NULL UNIQUE,
   transaction_date   TEXT    NOT NULL DEFAULT (datetime('now')),
+  customer_id        INTEGER,
   sale_type          TEXT    NOT NULL DEFAULT 'CASH' CHECK (sale_type IN ('CASH', 'CREDIT')),
   payment_status     TEXT    NOT NULL DEFAULT 'PAID' CHECK (payment_status IN ('UNPAID', 'PARTIAL', 'PAID')),
   subtotal           REAL    NOT NULL DEFAULT 0,
@@ -195,7 +196,8 @@ CREATE TABLE IF NOT EXISTS sales (
   created_by         INTEGER,
   remarks            TEXT,
   created_at         TEXT    NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+  FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL,
+  FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE SET NULL
 );
 `;
 
@@ -437,6 +439,12 @@ export async function initializeDatabase(): Promise<SQLiteDatabase> {
     "TEXT CHECK (gender IN ('male', 'female') OR gender IS NULL)"
   );
   await ensureColumn(db, 'products', 'image_uri', 'TEXT');
+  await ensureColumn(
+    db,
+    'sales',
+    'customer_id',
+    'INTEGER REFERENCES customers (id) ON DELETE SET NULL'
+  );
   await ensureColumn(db, 'debt_obligations', 'source_reference', 'TEXT');
   await ensureColumn(
     db,

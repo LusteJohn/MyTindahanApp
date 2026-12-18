@@ -10,6 +10,7 @@ export interface Sale {
   id: number;
   transaction_number: string;
   transaction_date: string;
+  customer_id: number | null;
   sale_type: string;
   payment_status: string;
   subtotal: number;
@@ -23,6 +24,7 @@ export interface Sale {
 export interface NewSale {
   transaction_number: string;
   transaction_date?: string;
+  customer_id?: number | null;
   sale_type?: SaleType;
   payment_status?: PaymentStatus;
   subtotal?: number;
@@ -35,6 +37,7 @@ export interface NewSale {
 export interface UpdateSale {
   transaction_number?: string;
   transaction_date?: string;
+  customer_id?: number | null;
   sale_type?: SaleType;
   payment_status?: PaymentStatus;
   subtotal?: number;

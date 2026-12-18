@@ -24,7 +24,7 @@ const TAB_SYMBOLS = {
   Products: { ios: 'shippingbox.fill', android: 'inventory_2', web: 'inventory_2' },
   Customers: { ios: 'person.2.fill', android: 'group', web: 'group' },
   Utang: { ios: 'creditcard.fill', android: 'receipt_long', web: 'receipt_long' },
-  Manage: { ios: 'square.grid.2x2.fill', android: 'dashboard', web: 'dashboard' },
+  Buy: { ios: 'cart.fill', android: 'shopping_cart', web: 'shopping_cart' },
   Explore: { ios: 'safari.fill', android: 'explore', web: 'explore' },
 } as const;
 
@@ -47,8 +47,8 @@ export default function AppTabs() {
           <TabTrigger name="utang" href="/utang" asChild>
             <TabButton>Utang</TabButton>
           </TabTrigger>
-          <TabTrigger name="manage" href="/manage" asChild>
-            <TabButton>Manage</TabButton>
+          <TabTrigger name="buy" href="/buy" asChild>
+            <TabButton>Buy</TabButton>
           </TabTrigger>
           <TabTrigger name="explore" href="/explore" asChild>
             <TabButton>Explore</TabButton>
