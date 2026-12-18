@@ -1,5 +1,6 @@
 import * as saleService from '../services/saleService';
 import * as productService from '../services/productService';
+import * as customerService from '../services/customerService';
 import type {
   Sale,
   NewSale,
@@ -67,11 +68,24 @@ export async function checkout(
   ) {
     return fail('payment_status must be UNPAID, PARTIAL, or PAID');
   }
+  if (
+    input.sale.customer_id != null &&
+    (input.sale.sale_type ?? 'CASH') !== 'CASH'
+  ) {
+    return fail('Customer-linked credit sales must be recorded in Utang');
+  }
   if (!input.items || input.items.length === 0) {
     return fail('A sale must have at least one item');
   }
 
   return run(async () => {
+    if (input.sale.customer_id != null) {
+      const customer = await customerService.findById(input.sale.customer_id);
+      if (!customer || customer.status !== 'active') {
+        throw new Error('Selected customer is not available');
+      }
+    }
+
     const existing = await saleService.findByTransactionNumber(
       input.sale.transaction_number
     );

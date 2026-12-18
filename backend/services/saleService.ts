@@ -55,12 +55,13 @@ export async function create(sale: NewSale): Promise<number> {
   const db = await getDatabase();
   const result = await db.runAsync(
     `INSERT INTO ${TABLES.sales}
-       (transaction_number, transaction_date, sale_type, payment_status,
+       (transaction_number, transaction_date, customer_id, sale_type, payment_status,
         subtotal, discount, total_amount, created_by, remarks)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       sale.transaction_number,
       sale.transaction_date ?? new Date().toISOString(),
+      sale.customer_id ?? null,
       sale.sale_type ?? 'CASH',
       sale.payment_status ?? 'PAID',
       sale.subtotal ?? 0,
@@ -79,6 +80,7 @@ export async function update(id: number, sale: UpdateSale): Promise<void> {
     `UPDATE ${TABLES.sales}
        SET transaction_number = ?,
            transaction_date = ?,
+           customer_id = ?,
            sale_type = ?,
            payment_status = ?,
            subtotal = ?,
@@ -89,6 +91,7 @@ export async function update(id: number, sale: UpdateSale): Promise<void> {
     [
       sale.transaction_number ?? '',
       sale.transaction_date ?? new Date().toISOString(),
+      sale.customer_id ?? null,
       sale.sale_type ?? 'CASH',
       sale.payment_status ?? 'PAID',
       sale.subtotal ?? 0,
@@ -145,7 +148,8 @@ export async function createWithItems(
   await db.withTransactionAsync(async () => {
     // Compute totals from the provided items.
     const computedSubtotal = input.items.reduce(
-      (sum, item) => sum + item.quantity * item.unit_price,
+      (sum, item) =>
+        sum + Math.round(item.quantity * item.unit_price * 100) / 100,
       0
     );
     const discount = input.sale.discount ?? 0;
@@ -155,12 +159,13 @@ export async function createWithItems(
     // Insert the sale header.
     const saleResult = await db.runAsync(
       `INSERT INTO ${TABLES.sales}
-         (transaction_number, transaction_date, sale_type, payment_status,
+         (transaction_number, transaction_date, customer_id, sale_type, payment_status,
           subtotal, discount, total_amount, created_by, remarks)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.sale.transaction_number,
         input.sale.transaction_date ?? new Date().toISOString(),
+        input.sale.customer_id ?? null,
         input.sale.sale_type ?? 'CASH',
         input.sale.payment_status ?? 'PAID',
         subtotal,
@@ -175,7 +180,8 @@ export async function createWithItems(
 
     // Insert each line item and apply its stock effect.
     for (const item of input.items) {
-      const itemSubtotal = item.quantity * item.unit_price;
+      const itemSubtotal =
+        Math.round(item.quantity * item.unit_price * 100) / 100;
 
       await db.runAsync(
         `INSERT INTO ${TABLES.saleItems}
@@ -200,19 +206,21 @@ export async function createWithItems(
           [item.product_id]
         );
 
-        const current = await db.getFirstAsync<Inventory>(
-          `SELECT * FROM ${TABLES.inventory} WHERE product_id = ?`,
-          [item.product_id]
-        );
-
-        const nextQuantity = (current?.quantity ?? 0) - item.quantity;
-
-        await db.runAsync(
+        const stockUpdate = await db.runAsync(
           `UPDATE ${TABLES.inventory}
-             SET quantity = ?, updated_at = datetime('now')
-           WHERE product_id = ?`,
-          [nextQuantity, item.product_id]
+             SET quantity = quantity - ?, updated_at = datetime('now')
+           WHERE product_id = ? AND quantity >= ?`,
+          [item.quantity, item.product_id, item.quantity]
         );
+        if (stockUpdate.changes === 0) {
+          const current = await db.getFirstAsync<Inventory>(
+            `SELECT * FROM ${TABLES.inventory} WHERE product_id = ?`,
+            [item.product_id]
+          );
+          throw new Error(
+            `Not enough stock for ${item.product_name}. Available: ${current?.quantity ?? 0}`
+          );
+        }
 
         await db.runAsync(
           `INSERT INTO ${TABLES.inventoryMovements}

@@ -54,11 +54,11 @@ export default function AppTabs() {
         />
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="manage">
-        <NativeTabs.Trigger.Label>{translateText("Manage", language)}</NativeTabs.Trigger.Label>
+      <NativeTabs.Trigger name="buy">
+        <NativeTabs.Trigger.Label>{translateText("Buy", language)}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
-          sf={{ default: "square.grid.2x2", selected: "square.grid.2x2.fill" }}
-          md="dashboard"
+          sf={{ default: "cart", selected: "cart.fill" }}
+          md="shopping_cart"
         />
       </NativeTabs.Trigger>
 
