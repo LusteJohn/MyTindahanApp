@@ -1,9 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
-import {
-  LocalizedPressable as Pressable,
-} from "@/components/localized-controls";
+import { useFocusEffect } from "expo-router";
+import { LocalizedPressable as Pressable } from "@/components/localized-controls";
 import { LocalizedTextInput as TextInput } from "@/components/localized-text-input";
 import { StoreHeader } from "@/components/store-header";
 import { ThemedText } from "@/components/themed-text";
@@ -19,7 +17,6 @@ import type { SaleItem } from "@backend/models/SaleItem";
 
 type PurchaseRecord = {
   sale: Sale;
-  customer: Customer | undefined;
   items: SaleItem[];
 };
 
@@ -27,7 +24,11 @@ export default function CustomerPurchasesScreen() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [saleItems, setSaleItems] = useState<SaleItem[]>([]);
-  const [search, setSearch] = useState("");
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [purchaseSearch, setPurchaseSearch] = useState("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,56 +70,105 @@ export default function CustomerPurchasesScreen() {
   );
 
   const records = useMemo<PurchaseRecord[]>(() => {
-    const customerById = new Map(customers.map((customer) => [customer.id, customer]));
     const itemsBySaleId = new Map<number, SaleItem[]>();
     for (const item of saleItems) {
       const saleItemsForSale = itemsBySaleId.get(item.sale_id) ?? [];
       saleItemsForSale.push(item);
       itemsBySaleId.set(item.sale_id, saleItemsForSale);
     }
-    const query = search.trim().toLocaleLowerCase();
     return sales
+      .slice()
+      .sort((left, right) =>
+        right.transaction_date.localeCompare(left.transaction_date),
+      )
       .map((sale) => ({
         sale,
-        customer:
-          sale.customer_id == null
-            ? undefined
-            : customerById.get(sale.customer_id),
         items: itemsBySaleId.get(sale.id) ?? [],
-      }))
-      .filter(({ sale, customer, items }) => {
-        if (!query) return true;
-        const searchable = [
-          sale.transaction_number,
-          customer?.first_name,
-          customer?.last_name,
-          customer?.customer_code,
-          customer?.contact_number,
-          ...items.map((item) => item.product_name),
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLocaleLowerCase();
-        return searchable.includes(query);
-      });
-  }, [customers, saleItems, sales, search]);
+      }));
+  }, [saleItems, sales]);
+
+  const selectedCustomer = customers.find(
+    (customer) => customer.id === selectedCustomerId,
+  );
+  const customerSummaries = useMemo(() => {
+    const purchaseTotals = new Map<number, { count: number; total: number }>();
+    for (const { sale } of records) {
+      if (sale.customer_id == null) continue;
+      const current = purchaseTotals.get(sale.customer_id) ?? {
+        count: 0,
+        total: 0,
+      };
+      current.count += 1;
+      current.total += sale.total_amount;
+      purchaseTotals.set(sale.customer_id, current);
+    }
+
+    const query = customerSearch.trim().toLocaleLowerCase();
+    return customers
+      .filter((customer) => {
+        const searchable =
+          `${customer.first_name} ${customer.last_name} ${customer.customer_code} ${customer.contact_number ?? ""}`.toLocaleLowerCase();
+        return !query || searchable.includes(query);
+      })
+      .map((customer) => ({
+        customer,
+        purchaseCount: purchaseTotals.get(customer.id)?.count ?? 0,
+        total: purchaseTotals.get(customer.id)?.total ?? 0,
+      }));
+  }, [customerSearch, customers, records]);
+
+  const selectedCustomerAllRecords = useMemo(
+    () =>
+      records.filter(
+        ({ sale }) => sale.customer_id === selectedCustomerId,
+      ),
+    [records, selectedCustomerId],
+  );
+  const selectedCustomerRecords = useMemo(() => {
+    const query = purchaseSearch.trim().toLocaleLowerCase();
+    return selectedCustomerAllRecords.filter(({ sale, items }) => {
+      if (!query) return true;
+      return [sale.transaction_number, ...items.map((item) => item.product_name)]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(query);
+    });
+  }, [purchaseSearch, selectedCustomerAllRecords]);
 
   return (
     <View style={styles.screen}>
       <StoreHeader
         title="Customer purchases"
-        subtitle="Review each customer’s purchases, items, and totals."
-        count={records.length}
+        subtitle={
+          selectedCustomer
+            ? `Purchase history for ${selectedCustomer.first_name} ${selectedCustomer.last_name}.`
+            : "Select a customer to view their purchases and totals."
+        }
+        count={
+          selectedCustomer
+            ? selectedCustomerRecords.length
+            : customerSummaries.length
+        }
         compact
         eyebrow="MYTINDahan · SALES HISTORY"
       />
       <View style={styles.content}>
         <TextInput
           style={styles.search}
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search customer, product, or sale number"
-          accessibilityLabel="Search customer, product, or sale number"
+          value={selectedCustomer ? purchaseSearch : customerSearch}
+          onChangeText={
+            selectedCustomer ? setPurchaseSearch : setCustomerSearch
+          }
+          placeholder={
+            selectedCustomer
+              ? "Search products or sale number"
+              : "Search customers by name, code, or phone"
+          }
+          accessibilityLabel={
+            selectedCustomer
+              ? "Search products or sale number"
+              : "Search customers by name, code, or phone"
+          }
           placeholderTextColor={StoreColors.muted}
           returnKeyType="search"
         />
@@ -150,89 +200,179 @@ export default function CustomerPurchasesScreen() {
                 Customer names could not be loaded: {warning}
               </ThemedText>
             ) : null}
-            <FlatList
-              data={records}
-              keyExtractor={({ sale }) => String(sale.id)}
-              contentContainerStyle={styles.list}
-              refreshing={refreshing}
-              onRefresh={() => void load(true)}
-              ListEmptyComponent={
-                <View style={styles.empty}>
-                  <ThemedText type="smallBold" style={styles.title}>
-                    {sales.length === 0
-                      ? "No purchases recorded yet."
-                      : "No purchases match your search."}
+            {selectedCustomer ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSelectedCustomerId(null);
+                    setPurchaseSearch("");
+                  }}
+                  style={styles.backButton}>
+                  <ThemedText type="smallBold" style={styles.retryText}>
+                    ‹  All customers
                   </ThemedText>
-                  <ThemedText type="small" style={styles.muted}>
-                    {sales.length === 0
-                      ? "Customer purchases recorded in Buy will appear here."
-                      : "Try another customer, product, or sale number."}
+                </Pressable>
+                <View style={styles.customerDetails}>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.customerName}
+                    translate={false}>
+                    {selectedCustomer.first_name} {selectedCustomer.last_name}
+                  </ThemedText>
+                  <ThemedText type="small" style={styles.muted} translate={false}>
+                    {selectedCustomer.customer_code}
+                    {selectedCustomer.contact_number
+                      ? ` · ${selectedCustomer.contact_number}`
+                      : ""}
+                  </ThemedText>
+                  <ThemedText type="smallBold" style={styles.customerTotals}>
+                    {selectedCustomerAllRecords.length} purchases ·{" "}
+                    {formatPeso(
+                      selectedCustomerAllRecords.reduce(
+                        (total, { sale }) => total + sale.total_amount,
+                        0,
+                      ),
+                    )}
                   </ThemedText>
                 </View>
-              }
-              renderItem={({ item: { sale, customer, items } }) => (
-                <View style={styles.record}>
-                  <View style={styles.recordHeader}>
-                    <View style={styles.recordCopy}>
+                <FlatList
+                  data={selectedCustomerRecords}
+                  keyExtractor={({ sale }) => String(sale.id)}
+                  contentContainerStyle={styles.list}
+                  refreshing={refreshing}
+                  onRefresh={() => void load(true)}
+                  ListEmptyComponent={
+                    <View style={styles.empty}>
+                      <ThemedText type="smallBold" style={styles.title}>
+                        {sales.some(
+                          (sale) => sale.customer_id === selectedCustomerId,
+                        )
+                          ? "No purchases match your search."
+                          : "No purchases recorded yet."}
+                      </ThemedText>
+                      <ThemedText type="small" style={styles.muted}>
+                        {sales.some(
+                          (sale) => sale.customer_id === selectedCustomerId,
+                        )
+                          ? "Try another product or sale number."
+                          : "Purchases recorded for this customer will appear here."}
+                      </ThemedText>
+                    </View>
+                  }
+                  renderItem={({ item: { sale, items } }) => (
+                    <PurchaseCard sale={sale} items={items} />
+                  )}
+                />
+              </>
+            ) : (
+              <FlatList
+                data={customerSummaries}
+                keyExtractor={({ customer }) => String(customer.id)}
+                contentContainerStyle={styles.list}
+                refreshing={refreshing}
+                onRefresh={() => void load(true)}
+                ListEmptyComponent={
+                  <View style={styles.empty}>
+                    <ThemedText type="smallBold" style={styles.title}>
+                      {customers.length === 0
+                        ? "No customers available."
+                        : "No customers match your search."}
+                    </ThemedText>
+                    <ThemedText type="small" style={styles.muted}>
+                      {customers.length === 0
+                        ? "Add a customer before viewing customer purchases."
+                        : "Try another customer name, code, or phone number."}
+                    </ThemedText>
+                  </View>
+                }
+                renderItem={({ item }) => (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View purchases for ${item.customer.first_name} ${item.customer.last_name}`}
+                    onPress={() => {
+                      setSelectedCustomerId(item.customer.id);
+                      setPurchaseSearch("");
+                    }}
+                    style={styles.customerCard}>
+                    <View style={styles.customerCopy}>
                       <ThemedText
                         type="smallBold"
                         style={styles.title}
                         translate={false}>
-                        {customer
-                          ? `${customer.first_name} ${customer.last_name}`
-                          : sale.customer_id != null
-                            ? `Customer #${sale.customer_id}`
-                            : "Walk-in customer"}
+                        {item.customer.first_name} {item.customer.last_name}
                       </ThemedText>
                       <ThemedText
                         type="small"
                         style={styles.muted}
                         translate={false}>
-                        {sale.transaction_number} ·{" "}
-                        {sale.transaction_date.slice(0, 10)}
+                        {item.customer.customer_code}
+                        {item.customer.contact_number
+                          ? ` · ${item.customer.contact_number}`
+                          : ""}
                       </ThemedText>
                     </View>
-                    <ThemedText type="smallBold" style={styles.amount}>
-                      {formatPeso(sale.total_amount)}
-                    </ThemedText>
-                  </View>
-                  {items.map((item) => (
-                    <View key={item.id} style={styles.itemRow}>
-                      <ThemedText
-                        type="small"
-                        style={styles.itemName}
-                        translate={false}>
-                        {item.product_name} × {formatQuantity(item.quantity)}
+                    <View style={styles.customerSummary}>
+                      <ThemedText type="smallBold" style={styles.customerTotals}>
+                        {item.purchaseCount > 0
+                          ? `${item.purchaseCount} purchases`
+                          : "No purchases yet"}
                       </ThemedText>
                       <ThemedText type="small" style={styles.muted}>
-                        {formatPeso(item.subtotal)}
+                        {formatPeso(item.total)}  ›
                       </ThemedText>
                     </View>
-                  ))}
-                  {sale.discount > 0 ? (
-                    <ThemedText type="small" style={styles.muted}>
-                      Discount: −{formatPeso(sale.discount)}
-                    </ThemedText>
-                  ) : null}
-                  <ThemedText type="small" style={styles.status}>
-                    {sale.sale_type} · {sale.payment_status}
-                  </ThemedText>
-                </View>
-              )}
-              ListFooterComponent={
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => router.back()}
-                  style={styles.backButton}>
-                  <ThemedText type="smallBold" style={styles.retryText}>
-                    Back to Explore
-                  </ThemedText>
-                </Pressable>
-              }
-            />
+                  </Pressable>
+                )}
+              />
+            )}
           </>
         )}
       </View>
+    </View>
+  );
+}
+
+function PurchaseCard({ sale, items }: { sale: Sale; items: SaleItem[] }) {
+  return (
+    <View style={styles.record}>
+      <View style={styles.recordHeader}>
+        <View style={styles.recordCopy}>
+          <ThemedText
+            type="smallBold"
+            style={styles.title}
+            translate={false}>
+            {sale.transaction_number}
+          </ThemedText>
+          <ThemedText type="small" style={styles.muted} translate={false}>
+            {sale.transaction_date.slice(0, 10)}
+          </ThemedText>
+        </View>
+        <ThemedText type="smallBold" style={styles.amount}>
+          {formatPeso(sale.total_amount)}
+        </ThemedText>
+      </View>
+      {items.map((item) => (
+        <View key={item.id} style={styles.itemRow}>
+          <ThemedText
+            type="small"
+            style={styles.itemName}
+            translate={false}>
+            {item.product_name} × {formatQuantity(item.quantity)}
+          </ThemedText>
+          <ThemedText type="small" style={styles.muted}>
+            {formatPeso(item.subtotal)}
+          </ThemedText>
+        </View>
+      ))}
+      {sale.discount > 0 ? (
+        <ThemedText type="small" style={styles.muted}>
+          Discount: −{formatPeso(sale.discount)}
+        </ThemedText>
+      ) : null}
+      <ThemedText type="small" style={styles.status}>
+        {sale.sale_type} · {sale.payment_status}
+      </ThemedText>
     </View>
   );
 }
@@ -276,6 +416,42 @@ const styles = createAdaptiveStyles({
     flexGrow: 1,
     gap: 10,
     paddingBottom: 24,
+  },
+  customerCard: {
+    minHeight: 76,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  customerCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  customerSummary: {
+    alignItems: "flex-end",
+    gap: 3,
+  },
+  customerDetails: {
+    gap: 4,
+    marginBottom: 10,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  customerName: {
+    color: StoreColors.ink,
+    fontSize: 18,
+  },
+  customerTotals: {
+    color: StoreColors.primary,
   },
   record: {
     gap: 8,

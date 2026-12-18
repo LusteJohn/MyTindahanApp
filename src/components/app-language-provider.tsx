@@ -38,6 +38,17 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   "Record products a customer is purchasing. Quantity and totals update as you build the sale.": "Itala ang mga produktong binibili ng customer. Awtomatikong nagbabago ang dami at kabuuan habang binubuo ang benta.",
   "Search products by name or barcode": "Maghanap ng produkto ayon sa pangalan o barcode",
   "Review each customer’s purchases, items, and totals.": "Suriin ang mga binili, item, at kabuuang halaga ng bawat customer.",
+  "Select a customer to view their purchases and totals.": "Pumili ng customer para makita ang mga binili at kabuuang halaga.",
+  "Purchase history for ": "Kasaysayan ng mga binili ni ",
+  "Search products or sale number": "Maghanap ng produkto o numero ng benta",
+  "All customers": "Lahat ng customer",
+  " purchases · ": " binili · ",
+  "No purchases yet": "Wala pang binili",
+  "No customers available.": "Walang available na customer.",
+  "Add a customer before viewing customer purchases.": "Magdagdag muna ng customer para makita ang mga binili.",
+  "Try another customer name, code, or phone number.": "Subukan ang ibang pangalan, code, o numero ng telepono.",
+  "Purchases recorded for this customer will appear here.": "Lalabas dito ang mga biniling naitala para sa customer na ito.",
+  "Try another product or sale number.": "Subukan ang ibang produkto o numero ng benta.",
   "Search customer, product, or sale number": "Maghanap ng customer, produkto, o numero ng benta",
   "Loading purchases…": "Nilo-load ang mga binili…",
   "Customer names could not be loaded: ": "Hindi na-load ang mga pangalan ng customer: ",
@@ -731,6 +742,7 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
 };
 
 const DYNAMIC_TRANSLATION_PREFIXES = [
+  "Purchase history for ",
   "Not enough stock for ",
   "Available: ",
   "Add one ",
