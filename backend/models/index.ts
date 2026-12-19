@@ -98,6 +98,7 @@ export type {
   DebtPaymentHistory,
   DebtCustomerLedger,
 } from './DebtLedger';
+export type { Expense, NewExpense } from './Expense';
 export type {
   CustomerWithGroups,
   CustomerGroupWithCustomers,

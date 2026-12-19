@@ -48,6 +48,13 @@ export async function addItem(
   if (input.quantity == null || input.quantity <= 0) {
     return fail('Quantity must be greater than zero');
   }
+  if (
+    input.unit_cost_centavos != null &&
+    (!Number.isSafeInteger(input.unit_cost_centavos) ||
+      input.unit_cost_centavos < 0)
+  ) {
+    return fail('Unit cost must be a non-negative integer number of centavos');
+  }
 
   return run(async () => {
     const sale = await saleService.findById(input.sale_id);
@@ -72,9 +79,20 @@ export async function editItem(
   if (!Number.isInteger(id) || id <= 0) {
     return fail('Invalid item id');
   }
+  if (
+    input.unit_cost_centavos != null &&
+    (!Number.isSafeInteger(input.unit_cost_centavos) ||
+      input.unit_cost_centavos < 0)
+  ) {
+    return fail('Unit cost must be a non-negative integer number of centavos');
+  }
   return run(async () => {
     const existing = await saleItemService.findById(id);
     if (!existing) throw new Error('Sale item not found');
+    if (input.product_id != null) {
+      const product = await productService.findById(input.product_id);
+      if (!product) throw new Error('Product not found');
+    }
     await saleItemService.update(id, input);
     await saleItemService.recomputeSaleTotals(existing.sale_id);
   });

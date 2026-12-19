@@ -56,6 +56,8 @@ import type {
   DebtCustomerLedger,
   DebtPaymentStrategy,
 } from "@backend/models/DebtLedger";
+import type { Sale } from "@backend/models/Sale";
+import { getStorePluginEnabled } from "@/constants/store-plugins";
 
 /**
  * Customers & Utang management screen.
@@ -68,7 +70,7 @@ import type {
 
 type Tab = "customers" | "groups" | "utang";
 type CustomerManagementMode = "customers" | "utang";
-type DebtAccountFilter = "ALL" | "OWES" | "PAID" | "OVERDUE";
+type DebtAccountFilter = "ALL" | "OWES" | "PAID" | "OVERDUE" | "DUE_SOON";
 type DebtAccountSort = "BALANCE" | "OLDEST" | "RECENT";
 type ReportRange = "ALL" | "DAY" | "CUSTOM";
 
@@ -143,6 +145,7 @@ export function CustomerManagementScreen({
   mode: CustomerManagementMode;
 }) {
   const showAlert = useAppAlert();
+  const { language } = useAppLanguage();
   useColorScheme();
   const [tab, setTab] = useState<Tab>(
     mode === "utang" ? "utang" : "customers",
@@ -155,6 +158,10 @@ export function CustomerManagementScreen({
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [groups, setGroups] = useState<CustomerGroup[]>([]);
   const [debtAccounts, setDebtAccounts] = useState<DebtAccountSummary[]>([]);
+  const [customerSales, setCustomerSales] = useState<Sale[]>([]);
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState(false);
+  const [followUpEnabled, setFollowUpEnabled] = useState(false);
+  const [pluginSettingError, setPluginSettingError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -180,13 +187,40 @@ export function CustomerManagementScreen({
       if (g.ok) setGroups(g.data);
       if (d.ok) setDebtAccounts(d.data);
       else setError(d.error);
+
+      if (mode === "customers") {
+        try {
+          const enabled = await getStorePluginEnabled("customer-loyalty");
+          setLoyaltyEnabled(enabled);
+          setPluginSettingError(null);
+          if (enabled) {
+            const sales = await routes.sales.list();
+            if (!sales.ok) throw new Error(sales.error);
+            setCustomerSales(sales.data);
+          } else {
+            setCustomerSales([]);
+          }
+        } catch (caught) {
+          setLoyaltyEnabled(false);
+          setCustomerSales([]);
+          setPluginSettingError(caught instanceof Error ? caught.message : String(caught));
+        }
+      } else {
+        try {
+          setFollowUpEnabled(await getStorePluginEnabled("utang-follow-up"));
+          setPluginSettingError(null);
+        } catch (caught) {
+          setFollowUpEnabled(false);
+          setPluginSettingError(caught instanceof Error ? caught.message : String(caught));
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [mode]);
 
   useFocusEffect(
     useCallback(() => {
@@ -314,6 +348,24 @@ export function CustomerManagementScreen({
     mode === "customers" ? (
       <>
         {customerHero}
+        {loyaltyEnabled && tab === "customers" ? (
+          <CustomerLoyaltyInsights
+            customers={customers}
+            sales={customerSales}
+            error={pluginSettingError}
+            onCall={(contact) => void contactCustomer(contact, "tel")}
+            onMessage={(contact) => void contactCustomer(contact, "sms")}
+          />
+        ) : null}
+        {!loyaltyEnabled && tab === "customers" && pluginSettingError ? (
+          <ThemedText type="small" style={styles.errorText}>
+            {translateText(
+              "Customer loyalty insights could not be loaded:",
+              language,
+            )}{" "}
+            {pluginSettingError}
+          </ThemedText>
+        ) : null}
         <View style={styles.searchWrap}>
           <View style={styles.searchBox}>
             <ThemedText style={styles.searchIcon}>⌕</ThemedText>
@@ -433,6 +485,11 @@ export function CustomerManagementScreen({
                   );
                   if (customer) setDetailsCustomer(customer);
                 }}
+                followUpEnabled={followUpEnabled}
+                pluginSettingError={pluginSettingError}
+                onContact={(contact, action) =>
+                  void contactCustomer(contact, action)
+                }
               />
             ) : tab === "customers" ? (
               <FlatList
@@ -1226,6 +1283,247 @@ function GroupsTab({
   );
 }
 
+function CustomerLoyaltyInsights({
+  customers,
+  sales,
+  error,
+  onCall,
+  onMessage,
+}: {
+  customers: Customer[];
+  sales: Sale[];
+  error: string | null;
+  onCall: (contact: string | null) => void;
+  onMessage: (contact: string | null) => void;
+}) {
+  const { language } = useAppLanguage();
+  const windows = getLoyaltyWindows();
+  const totalsByCustomer = new Map<
+    number,
+    {
+      recentPurchases: number;
+      recentSpendCentavos: number;
+      previousPurchases: number;
+      previousLastPurchase: string | null;
+      lifetimeSpendCentavos: number;
+    }
+  >();
+
+  for (const sale of sales) {
+    if (sale.customer_id == null) continue;
+    const date = getSaleDateKey(sale.transaction_date);
+    if (!date) continue;
+    const amountCentavos = Math.round(Number(sale.total_amount) * 100);
+    if (!Number.isFinite(amountCentavos)) continue;
+    const summary = totalsByCustomer.get(sale.customer_id) ?? {
+      recentPurchases: 0,
+      recentSpendCentavos: 0,
+      previousPurchases: 0,
+      previousLastPurchase: null,
+      lifetimeSpendCentavos: 0,
+    };
+    summary.lifetimeSpendCentavos += amountCentavos;
+    if (date >= windows.recentStart && date <= windows.today) {
+      summary.recentPurchases += 1;
+      summary.recentSpendCentavos += amountCentavos;
+    } else if (date >= windows.previousStart && date <= windows.previousEnd) {
+      summary.previousPurchases += 1;
+      if (!summary.previousLastPurchase || date > summary.previousLastPurchase) {
+        summary.previousLastPurchase = date;
+      }
+    }
+    totalsByCustomer.set(sale.customer_id, summary);
+  }
+
+  const activeCustomers = customers.filter((customer) => customer.status === "active");
+  const frequentBuyers = activeCustomers
+    .map((customer) => ({
+      customer,
+      summary: totalsByCustomer.get(customer.id),
+    }))
+    .filter(({ summary }) => (summary?.recentPurchases ?? 0) >= 3)
+    .sort(
+      (first, second) =>
+        (second.summary?.recentPurchases ?? 0) -
+          (first.summary?.recentPurchases ?? 0) ||
+        (second.summary?.lifetimeSpendCentavos ?? 0) -
+          (first.summary?.lifetimeSpendCentavos ?? 0),
+    )
+    .slice(0, 3);
+  const followUpCandidates = activeCustomers
+    .map((customer) => ({
+      customer,
+      summary: totalsByCustomer.get(customer.id),
+    }))
+    .filter(
+      ({ summary }) =>
+        (summary?.previousPurchases ?? 0) >= 3 &&
+        (summary?.recentPurchases ?? 0) === 0,
+    )
+    .sort(
+      (first, second) =>
+        (second.summary?.previousPurchases ?? 0) -
+        (first.summary?.previousPurchases ?? 0),
+    )
+    .slice(0, 3);
+
+  return (
+    <View style={styles.loyaltyCard}>
+      <ThemedText type="smallBold" style={styles.loyaltyTitle}>
+        Customer loyalty insights
+      </ThemedText>
+      {error ? (
+        <ThemedText type="small" style={styles.errorText}>
+          {translateText("Could not load purchase insights:", language)} {error}
+        </ThemedText>
+      ) : (
+        <>
+          <ThemedText type="smallBold" style={styles.loyaltySectionTitle}>
+            Frequent buyers · last 30 days
+          </ThemedText>
+          {frequentBuyers.length === 0 ? (
+            <ThemedText type="small" style={styles.loyaltyMuted}>
+              No customers have made 3 or more purchases in the last 30 days.
+            </ThemedText>
+          ) : (
+            frequentBuyers.map(({ customer, summary }) => (
+              <View key={`frequent-${customer.id}`} style={styles.loyaltyRow}>
+                <View style={styles.flex}>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.loyaltyName}
+                    translate={false}>
+                    {customer.first_name} {customer.last_name}
+                  </ThemedText>
+                  <ThemedText type="small" style={styles.loyaltyMuted}>
+                    {summary?.recentPurchases ?? 0}{" "}
+                    {translateText("purchases in the last 30 days", language)} ·{" "}
+                    {translateText("30-day sales", language)}{" "}
+                    {formatPesos(summary?.recentSpendCentavos ?? 0)} ·{" "}
+                    {translateText("lifetime sales", language)}{" "}
+                    {formatPesos(summary?.lifetimeSpendCentavos ?? 0)}
+                  </ThemedText>
+                </View>
+                {customer.contact_number ? (
+                  <View style={styles.loyaltyActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Call ${customer.first_name} ${customer.last_name}`}
+                      onPress={() => onCall(customer.contact_number)}
+                      style={styles.loyaltyAction}>
+                      <ThemedText type="smallBold" style={styles.loyaltyActionText}>
+                        Call
+                      </ThemedText>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Message ${customer.first_name} ${customer.last_name}`}
+                      onPress={() => onMessage(customer.contact_number)}
+                      style={styles.loyaltyAction}>
+                      <ThemedText type="smallBold" style={styles.loyaltyActionText}>
+                        Message
+                      </ThemedText>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+            ))
+          )}
+
+          <ThemedText type="smallBold" style={styles.loyaltySectionTitle}>
+            Customers to follow up
+          </ThemedText>
+          <ThemedText type="small" style={styles.loyaltyMuted}>
+            3+ purchases in the previous 30 days and none in the most recent 30 days.
+          </ThemedText>
+          {followUpCandidates.length === 0 ? (
+            <ThemedText type="small" style={styles.loyaltyMuted}>
+              No follow-up candidates right now.
+            </ThemedText>
+          ) : (
+            followUpCandidates.map(({ customer, summary }) => (
+              <View key={`follow-up-${customer.id}`} style={styles.loyaltyRow}>
+                <View style={styles.flex}>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.loyaltyName}
+                    translate={false}>
+                    {customer.first_name} {customer.last_name}
+                  </ThemedText>
+                  <ThemedText type="small" style={styles.loyaltyMuted}>
+                    {translateText("Last purchase", language)}{" "}
+                    {summary?.previousLastPurchase
+                      ? formatDate(summary.previousLastPurchase, language)
+                      : "—"}{" "}
+                    ·{" "}
+                    {formatPesos(summary?.lifetimeSpendCentavos ?? 0)}{" "}
+                    {translateText("lifetime sales", language)}
+                  </ThemedText>
+                </View>
+                {customer.contact_number ? (
+                  <View style={styles.loyaltyActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Call ${customer.first_name} ${customer.last_name}`}
+                      onPress={() => onCall(customer.contact_number)}
+                      style={styles.loyaltyAction}>
+                      <ThemedText type="smallBold" style={styles.loyaltyActionText}>
+                        Call
+                      </ThemedText>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Message ${customer.first_name} ${customer.last_name}`}
+                      onPress={() => onMessage(customer.contact_number)}
+                      style={styles.loyaltyAction}>
+                      <ThemedText type="smallBold" style={styles.loyaltyActionText}>
+                        Message
+                      </ThemedText>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+            ))
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+
+function getLoyaltyWindows() {
+  const todayDate = new Date();
+  const today = getTodayDateKey();
+  const offsetKey = (offset: number) => {
+    const date = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
+    date.setDate(date.getDate() + offset);
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+  };
+  return {
+    today,
+    recentStart: offsetKey(-29),
+    previousStart: offsetKey(-59),
+    previousEnd: offsetKey(-30),
+  };
+}
+
+function getSaleDateKey(value: string): string | null {
+  const dateOnly = /^(\d{4}-\d{2}-\d{2})/.exec(value);
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  if (dateOnly && !hasTimezone) return dateOnly[1];
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
 function UtangTab({
   debtAccounts,
   customers,
@@ -1237,6 +1535,9 @@ function UtangTab({
   onAddOpeningBalance,
   onPay,
   onDetails,
+  followUpEnabled,
+  pluginSettingError,
+  onContact,
 }: {
   debtAccounts: DebtAccountSummary[];
   customers: Customer[];
@@ -1248,12 +1549,17 @@ function UtangTab({
   onAddOpeningBalance: () => void;
   onPay: (customerId: number) => void;
   onDetails: (customerId: number) => void;
+  followUpEnabled: boolean;
+  pluginSettingError: string | null;
+  onContact: (contact: string | null, action: "tel" | "sms") => void;
 }) {
   const { language } = useAppLanguage();
   const [accountFilter, setAccountFilter] =
     useState<DebtAccountFilter>("ALL");
   const [accountSort, setAccountSort] =
     useState<DebtAccountSort>("BALANCE");
+  const effectiveAccountFilter =
+    !followUpEnabled && accountFilter === "DUE_SOON" ? "ALL" : accountFilter;
   const totalOutstanding = debtAccounts.reduce(
     (total, account) => total + account.outstanding_centavos,
     0,
@@ -1268,10 +1574,11 @@ function UtangTab({
           .includes(normalizedSearch);
       const isOverdue = account.overdue_centavos > 0;
       const matchesFilter =
-        accountFilter === "ALL" ||
-        (accountFilter === "OWES" && account.outstanding_centavos > 0) ||
-        (accountFilter === "PAID" && account.outstanding_centavos === 0) ||
-        (accountFilter === "OVERDUE" && isOverdue);
+        effectiveAccountFilter === "ALL" ||
+        (effectiveAccountFilter === "OWES" && account.outstanding_centavos > 0) ||
+        (effectiveAccountFilter === "PAID" && account.outstanding_centavos === 0) ||
+        (effectiveAccountFilter === "OVERDUE" && isOverdue) ||
+        (effectiveAccountFilter === "DUE_SOON" && account.upcoming_due_centavos > 0);
       return matchesSearch && matchesFilter;
     })
     .sort((first, second) => {
@@ -1297,6 +1604,15 @@ function UtangTab({
         `${second.first_name} ${second.last_name}`,
       );
     });
+  const accountFilterOptions: [DebtAccountFilter, string][] = [
+    ["ALL", "All"],
+    ["OWES", "Owes"],
+    ["PAID", "Paid"],
+    ["OVERDUE", "Overdue"],
+  ];
+  if (followUpEnabled) {
+    accountFilterOptions.push(["DUE_SOON", "Due soon (14d)"]);
+  }
 
   return (
     <FlatList
@@ -1389,6 +1705,67 @@ function UtangTab({
               </ThemedText>
             </Pressable>
           </View>
+          {followUpEnabled ? (
+            <View style={styles.followUpCard}>
+              <ThemedText type="smallBold" style={styles.loyaltyTitle}>
+                Utang follow-up
+              </ThemedText>
+              <ThemedText type="small" style={styles.loyaltyMuted}>
+                Upcoming payments within 14 days and overdue balances.
+              </ThemedText>
+              <View style={styles.followUpSummaryRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setAccountFilter("DUE_SOON")}
+                  style={styles.followUpSummaryItem}>
+                  <ThemedText type="smallBold" style={styles.amberText}>
+                    Due soon · 14 days
+                  </ThemedText>
+                  <ThemedText type="smallBold" style={styles.followUpAmount}>
+                    {formatPesos(
+                      debtAccounts.reduce(
+                        (total, account) => total + account.upcoming_due_centavos,
+                        0,
+                      ),
+                    )}
+                  </ThemedText>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setAccountFilter("OVERDUE")}
+                  style={styles.followUpSummaryItem}>
+                  <ThemedText type="smallBold" style={styles.overdueText}>
+                    Overdue
+                  </ThemedText>
+                  <ThemedText type="smallBold" style={styles.followUpAmount}>
+                    {formatPesos(
+                      debtAccounts.reduce(
+                        (total, account) => total + account.overdue_centavos,
+                        0,
+                      ),
+                    )}
+                  </ThemedText>
+                </Pressable>
+              </View>
+              {pluginSettingError ? (
+                <ThemedText type="small" style={styles.errorText}>
+                  {translateText(
+                    "Utang follow-up setting could not be loaded:",
+                    language,
+                  )}{" "}
+                  {pluginSettingError}
+                </ThemedText>
+              ) : null}
+            </View>
+          ) : pluginSettingError ? (
+            <ThemedText type="small" style={styles.errorText}>
+              {translateText(
+                "Utang follow-up setting could not be loaded:",
+                language,
+              )}{" "}
+              {pluginSettingError}
+            </ThemedText>
+          ) : null}
           <View style={styles.searchWrap}>
             <View style={styles.searchBox}>
               <ThemedText style={styles.searchIcon}>⌕</ThemedText>
@@ -1414,16 +1791,11 @@ function UtangTab({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipsRow}
           >
-            {([
-              ["ALL", "All"],
-              ["OWES", "Owes"],
-              ["PAID", "Paid"],
-              ["OVERDUE", "Overdue"],
-            ] as const).map(([value, label]) => (
+            {accountFilterOptions.map(([value, label]) => (
               <PillButton
                 key={value}
                 label={label}
-                active={accountFilter === value}
+                active={effectiveAccountFilter === value}
                 onPress={() => setAccountFilter(value)}
               />
             ))}
@@ -1503,6 +1875,7 @@ function UtangTab({
         if (!customer) return null;
         const hasBalance = item.outstanding_centavos > 0;
         const isOverdue = item.overdue_centavos > 0;
+        const isDueSoon = item.upcoming_due_centavos > 0;
         return (
           <View style={styles.debtAccountCard}>
             <View style={styles.debtAccountSummary}>
@@ -1550,6 +1923,15 @@ function UtangTab({
                   <ThemedText type="small" style={{ color: MUTED }}>
                     {translateText("Next due:", language)}{" "}
                     {formatDate(item.next_due_date, language)}
+                  </ThemedText>
+                ) : null}
+                {followUpEnabled && isDueSoon ? (
+                  <ThemedText type="smallBold" style={styles.amberText}>
+                    {translateText("Due within 14 days:", language)}{" "}
+                    {formatPesos(item.upcoming_due_centavos)}
+                    {item.upcoming_due_date
+                      ? ` · ${formatDate(item.upcoming_due_date, language)}`
+                      : ""}
                   </ThemedText>
                 ) : null}
               </View>
@@ -1604,6 +1986,28 @@ function UtangTab({
                 </ThemedText>
               </Pressable>
             </View>
+            {followUpEnabled && item.contact_number ? (
+              <View style={styles.debtContactActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Call ${customer.first_name} ${customer.last_name}`}
+                  onPress={() => onContact(item.contact_number, "tel")}
+                  style={styles.debtContactButton}>
+                  <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                    Call customer
+                  </ThemedText>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Message ${customer.first_name} ${customer.last_name}`}
+                  onPress={() => onContact(item.contact_number, "sms")}
+                  style={styles.debtContactButton}>
+                  <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                    Message customer
+                  </ThemedText>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
         );
       }}
@@ -4645,6 +5049,18 @@ const styles = createAdaptiveStyles({
   },
   debtAccountCopy: { flex: 1, gap: 3 },
   debtAccountActions: { flexDirection: "row", gap: 8 },
+  debtContactActions: { flexDirection: "row", gap: 8, marginTop: 2 },
+  debtContactButton: {
+    flex: 1,
+    minHeight: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.pale,
+  },
   debtAccountButton: {
     flex: 1,
     alignItems: "center",
@@ -4663,6 +5079,58 @@ const styles = createAdaptiveStyles({
     borderColor: BRAND_PURPLE,
     backgroundColor: BRAND_PURPLE,
   },
+  loyaltyCard: {
+    gap: 9,
+    marginBottom: 14,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  loyaltyTitle: { color: INK, fontSize: 14 },
+  loyaltySectionTitle: { color: BRAND_PURPLE, marginTop: 4 },
+  loyaltyMuted: { color: MUTED, lineHeight: 17 },
+  loyaltyRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: StoreColors.line,
+  },
+  loyaltyName: { color: INK },
+  loyaltyActions: { flexDirection: "row", gap: 5 },
+  loyaltyAction: {
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    backgroundColor: StoreColors.pale,
+  },
+  loyaltyActionText: { color: BRAND_PURPLE, fontSize: 10 },
+  followUpCard: {
+    gap: 7,
+    marginBottom: 12,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  followUpSummaryRow: { flexDirection: "row", gap: 8 },
+  followUpSummaryItem: {
+    flex: 1,
+    minHeight: 62,
+    justifyContent: "center",
+    gap: 4,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: StoreColors.background,
+  },
+  followUpAmount: { color: INK, fontSize: 15 },
+  amberText: { color: AMBER },
+  overdueText: { color: RED },
   divider: { height: 10, backgroundColor: "transparent" },
   row: {
     flexDirection: "row",

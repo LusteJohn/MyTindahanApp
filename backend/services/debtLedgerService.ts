@@ -75,6 +75,30 @@ export async function listAccounts(): Promise<DebtAccountSummary[]> {
                  AND o.due_date IS NOT NULL
                  AND date(o.due_date) < date('now', 'localtime')
             ), 0) AS overdue_centavos,
+            COALESCE((
+              SELECT SUM(MAX(0,
+                o.total_centavos - COALESCE((
+                  SELECT SUM(pa.amount_centavos)
+                    FROM ${TABLES.paymentAllocations} pa
+                   WHERE pa.obligation_id = o.id
+                ), 0)
+              ))
+                FROM ${TABLES.debtObligations} o
+               WHERE o.debt_account_id = a.id
+                 AND o.due_date IS NOT NULL
+                 AND date(o.due_date) BETWEEN date('now', 'localtime')
+                                            AND date('now', 'localtime', '+14 days')
+            ), 0) AS upcoming_due_centavos,
+            (SELECT MIN(o.due_date) FROM ${TABLES.debtObligations} o
+              WHERE o.debt_account_id = a.id
+                AND o.due_date IS NOT NULL
+                AND date(o.due_date) BETWEEN date('now', 'localtime')
+                                           AND date('now', 'localtime', '+14 days')
+                AND MAX(0, o.total_centavos - COALESCE((
+                  SELECT SUM(pa.amount_centavos)
+                    FROM ${TABLES.paymentAllocations} pa
+                   WHERE pa.obligation_id = o.id
+                ), 0)) > 0) AS upcoming_due_date,
             (SELECT MIN(o.due_date) FROM ${TABLES.debtObligations} o
               WHERE o.debt_account_id = a.id
                 AND o.due_date IS NOT NULL

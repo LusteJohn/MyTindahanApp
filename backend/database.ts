@@ -210,9 +210,26 @@ CREATE TABLE IF NOT EXISTS sale_items (
   quantity     REAL    NOT NULL,
   unit_price   REAL    NOT NULL DEFAULT 0,
   subtotal     REAL    NOT NULL DEFAULT 0,
+  unit_cost_centavos INTEGER,
   FOREIGN KEY (sale_id) REFERENCES sales (id) ON DELETE CASCADE,
   FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE SET NULL
 );
+`;
+
+export const CREATE_EXPENSES_TABLE = `
+CREATE TABLE IF NOT EXISTS expenses (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  expense_date    TEXT    NOT NULL,
+  category        TEXT    NOT NULL,
+  amount_centavos INTEGER NOT NULL CHECK (amount_centavos > 0),
+  note            TEXT,
+  created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+`;
+
+const CREATE_EXPENSE_DATE_INDEX = `
+CREATE INDEX IF NOT EXISTS idx_expenses_expense_date
+  ON expenses (expense_date);
 `;
 
 /* ------------------------------------------------------------------ *
@@ -385,6 +402,8 @@ const SCHEMA_STATEMENTS = [
   CREATE_PURCHASE_ORDER_ITEMS_TABLE,
   CREATE_SALES_TABLE,
   CREATE_SALE_ITEMS_TABLE,
+  CREATE_EXPENSES_TABLE,
+  CREATE_EXPENSE_DATE_INDEX,
   CREATE_UTANGS_TABLE,
   CREATE_UTANG_PARTICIPANTS_TABLE,
   CREATE_UTANG_PAYMENTS_TABLE,
@@ -439,6 +458,7 @@ export async function initializeDatabase(): Promise<SQLiteDatabase> {
     "TEXT CHECK (gender IN ('male', 'female') OR gender IS NULL)"
   );
   await ensureColumn(db, 'products', 'image_uri', 'TEXT');
+  await ensureColumn(db, 'sale_items', 'unit_cost_centavos', 'INTEGER');
   await ensureColumn(
     db,
     'sales',
