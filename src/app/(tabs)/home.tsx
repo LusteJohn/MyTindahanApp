@@ -29,6 +29,8 @@ import {
   StoreColors,
 } from "@/constants/theme";
 import { StoreHeader } from "@/components/store-header";
+import { ProfitExpensesPanel } from "@/components/profit-expenses-panel";
+import { getStorePluginEnabled } from "@/constants/store-plugins";
 import type { Inventory } from "@backend/models/Inventory";
 import type { Product } from "@backend/models/Product";
 import type { Sale } from "@backend/models/Sale";
@@ -79,12 +81,21 @@ export default function HomeScreen() {
   const [debtAccounts, setDebtAccounts] = useState<DebtAccountSummary[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [saleItems, setSaleItems] = useState<SaleItem[]>([]);
+  const [profitExpensesEnabled, setProfitExpensesEnabled] = useState(false);
+  const [pluginSettingError, setPluginSettingError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
+    try {
+      setProfitExpensesEnabled(await getStorePluginEnabled("profit-expenses"));
+      setPluginSettingError(null);
+    } catch (caught) {
+      setProfitExpensesEnabled(false);
+      setPluginSettingError(caught instanceof Error ? caught.message : String(caught));
+    }
     try {
       const [
         productRes,
@@ -370,6 +381,22 @@ export default function HomeScreen() {
                 )}
               </View>
             </View>
+
+            {profitExpensesEnabled ? (
+              <ProfitExpensesPanel
+                sales={sales}
+                saleItems={saleItems}
+                products={products}
+              />
+            ) : pluginSettingError ? (
+              <ThemedText type="small" style={styles.errorText}>
+                {translateText(
+                  "Profit & expenses setting could not be loaded:",
+                  language,
+                )}{" "}
+                {pluginSettingError}
+              </ThemedText>
+            ) : null}
 
             {/* Needs restock */}
             <ThemedText type="smallBold" style={styles.sectionTitle}>

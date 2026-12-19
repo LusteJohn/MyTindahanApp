@@ -182,11 +182,30 @@ export async function createWithItems(
     for (const item of input.items) {
       const itemSubtotal =
         Math.round(item.quantity * item.unit_price * 100) / 100;
+      const product =
+        item.product_id == null
+          ? null
+          : await db.getFirstAsync<{ cost_price: number }>(
+              `SELECT cost_price FROM ${TABLES.products} WHERE id = ?`,
+              [item.product_id]
+            );
+      if (item.product_id != null && !product) {
+        throw new Error(`Product not found: ${item.product_name}`);
+      }
+      const unitCostCentavos =
+        product == null ? null : Math.round(Number(product.cost_price) * 100);
+      if (
+        unitCostCentavos != null &&
+        (!Number.isSafeInteger(unitCostCentavos) || unitCostCentavos < 0)
+      ) {
+        throw new Error(`Invalid product cost for ${item.product_name}`);
+      }
 
       await db.runAsync(
         `INSERT INTO ${TABLES.saleItems}
-           (sale_id, product_id, product_name, quantity, unit_price, subtotal)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+           (sale_id, product_id, product_name, quantity, unit_price, subtotal,
+            unit_cost_centavos)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
           saleId,
           item.product_id ?? null,
@@ -194,6 +213,7 @@ export async function createWithItems(
           item.quantity,
           item.unit_price,
           itemSubtotal,
+          unitCostCentavos,
         ]
       );
 

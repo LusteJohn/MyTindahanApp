@@ -43,10 +43,13 @@ import type {
   InventoryMovement,
   MovementType,
 } from "@backend/models/InventoryMovement";
+import type { Inventory } from "@backend/models/Inventory";
 import type { Category } from "@backend/models/Category";
 import type { Product } from "@backend/models/Product";
 import type { ProductWithDetails } from "@backend/models/relationships";
+import type { Supplier } from "@backend/models/Supplier";
 import { routes } from "@backend/routes";
+import { getRestockPlannerEnabled } from "@/constants/store-plugins";
 
 /**
  * Products & Inventory management screen.
@@ -63,7 +66,17 @@ import { routes } from "@backend/routes";
  */
 
 type Tab = "products" | "movements";
-type CategoryFilter = "all" | "uncategorized" | number;
+type CategoryFilter = "all" | "uncategorized" | "low-stock" | number;
+type LowStockProduct = {
+  product: Product;
+  quantity: number;
+  reorder: number;
+  suggestedQuantity: number;
+};
+type RestockOrderLineDraft = {
+  quantity: string;
+  costPrice: string;
+};
 
 let BRAND_PURPLE = StoreColors.primary;
 let BRAND_DARK = StoreColors.header;
@@ -114,7 +127,13 @@ export default function ProductsScreen() {
   const [search, setSearch] = useState("");
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [inventory, setInventory] = useState<Inventory[]>([]);
+  const [restockPlannerEnabled, setRestockPlannerEnabled] = useState(false);
+  const [restockPlannerError, setRestockPlannerError] = useState<string | null>(
+    null,
+  );
   const [categories, setCategories] = useState<Category[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [selectedCategory, setSelectedCategory] =
     useState<CategoryFilter>("all");
   const [loading, setLoading] = useState(true);
@@ -128,9 +147,21 @@ export default function ProductsScreen() {
   // Movement modal state
   const [movementVisible, setMovementVisible] = useState(false);
   const [movementProduct, setMovementProduct] = useState<Product | null>(null);
+  const [restockOrderVisible, setRestockOrderVisible] = useState(false);
+  const [restockSupplierId, setRestockSupplierId] = useState<number | null>(
+    null,
+  );
+  const [restockOrderLines, setRestockOrderLines] = useState<
+    Record<number, RestockOrderLineDraft>
+  >({});
+  const [restockOrderSaving, setRestockOrderSaving] = useState(false);
+  const [restockOrderError, setRestockOrderError] = useState<string | null>(
+    null,
+  );
 
   const load = useCallback(async () => {
     setError(null);
+    setRestockPlannerError(null);
     try {
       const [result, categoryResult] = await Promise.all([
         routes.products.list(),
@@ -146,6 +177,52 @@ export default function ProductsScreen() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+
+    try {
+      const enabled = await getRestockPlannerEnabled();
+      setRestockPlannerEnabled(enabled);
+      if (!enabled) {
+        setInventory([]);
+        setSuppliers([]);
+        setSelectedCategory((current) =>
+          current === "low-stock" ? "all" : current,
+        );
+        return;
+      }
+
+      const [inventoryResult, suppliersResult] = await Promise.all([
+        routes.inventory.list(),
+        routes.suppliers.list(),
+      ]);
+      const pluginErrors: string[] = [];
+      if (!inventoryResult.ok) {
+        setInventory([]);
+        pluginErrors.push(inventoryResult.error);
+      } else {
+        setInventory(inventoryResult.data);
+      }
+      if (!suppliersResult.ok) {
+        setSuppliers([]);
+        pluginErrors.push(suppliersResult.error);
+      } else {
+        setSuppliers(
+          suppliersResult.data.filter((supplier) => supplier.status === "active"),
+        );
+      }
+      if (pluginErrors.length > 0) {
+        setRestockPlannerError(pluginErrors.join("\n"));
+        setSelectedCategory((current) =>
+          current === "low-stock" ? "all" : current,
+        );
+      }
+    } catch (err) {
+      setInventory([]);
+      setSuppliers([]);
+      setRestockPlannerError(err instanceof Error ? err.message : String(err));
+      setSelectedCategory((current) =>
+        current === "low-stock" ? "all" : current,
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -199,6 +276,130 @@ export default function ProductsScreen() {
       ],
     );
   }
+
+  const inventoryByProduct = new Map(
+    inventory.map((item) => [item.product_id, item]),
+  );
+  const lowStockProducts: LowStockProduct[] = restockPlannerEnabled
+    ? products.flatMap((product) => {
+        const stock = inventoryByProduct.get(product.id);
+        const quantity = stock?.quantity ?? 0;
+        const reorder = stock?.reorder_level ?? 0;
+        return quantity <= 0 || quantity <= reorder
+          ? [
+              {
+                product,
+                quantity,
+                reorder,
+                suggestedQuantity: Math.max(0, reorder - quantity),
+              },
+            ]
+          : [];
+      })
+    : [];
+  const lowStockProductIds = new Set(
+    lowStockProducts.map(({ product }) => product.id),
+  );
+  const estimatedRestockTotal = lowStockProducts.reduce((total, { product }) => {
+    const draft = restockOrderLines[product.id];
+    const quantity = Number(draft?.quantity);
+    const costPrice = Number(draft?.costPrice);
+    if (
+      !Number.isFinite(quantity) ||
+      quantity <= 0 ||
+      !draft?.costPrice.trim() ||
+      !Number.isFinite(costPrice) ||
+      costPrice < 0
+    ) {
+      return total;
+    }
+    return total + Math.round(quantity * costPrice * 100) / 100;
+  }, 0);
+
+  function openRestockOrder() {
+    setRestockOrderLines(
+      Object.fromEntries(
+        lowStockProducts.map(({ product, suggestedQuantity }) => [
+          product.id,
+          {
+            quantity: suggestedQuantity > 0 ? String(suggestedQuantity) : "",
+            costPrice: String(product.cost_price),
+          },
+        ]),
+      ),
+    );
+    setRestockSupplierId(suppliers[0]?.id ?? null);
+    setRestockOrderError(null);
+    setRestockOrderVisible(true);
+  }
+
+  async function createRestockOrder() {
+    setRestockOrderError(null);
+    const items: {
+      product_id: number;
+      quantity: number;
+      cost_price: number;
+    }[] = [];
+
+    for (const { product } of lowStockProducts) {
+      const draft = restockOrderLines[product.id];
+      const quantityText = draft?.quantity.trim() ?? "";
+      if (!draft || !quantityText) continue;
+
+      const quantity = Number(quantityText);
+      const costPrice = Number(draft.costPrice);
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        setRestockOrderError(
+          `Enter a quantity greater than zero for ${product.product_name}.`,
+        );
+        return;
+      }
+      if (!draft.costPrice.trim() || !Number.isFinite(costPrice) || costPrice < 0) {
+        setRestockOrderError(
+          `Enter a valid unit cost for ${product.product_name}.`,
+        );
+        return;
+      }
+      items.push({
+        product_id: product.id,
+        quantity,
+        cost_price: costPrice,
+      });
+    }
+
+    if (items.length === 0) {
+      setRestockOrderError(
+        "Add a quantity to at least one product to create the purchase order.",
+      );
+      return;
+    }
+
+    setRestockOrderSaving(true);
+    try {
+      const orderNumber = `PO-RESTOCK-${Date.now()}`;
+      const result = await routes.purchaseOrders.createWithItems({
+        order: {
+          supplier_id: restockSupplierId,
+          order_number: orderNumber,
+          order_date: new Date().toISOString().slice(0, 10),
+          status: "pending",
+          remarks: "Created from Restock planner",
+        },
+        items,
+      });
+      if (!result.ok) {
+        setRestockOrderError(result.error);
+        return;
+      }
+      setRestockOrderVisible(false);
+      showAlert("Purchase order created", `${orderNumber} · ${items.length} items`);
+    } catch (err) {
+      setRestockOrderError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRestockOrderSaving(false);
+    }
+  }
+
   return (
     <View style={styles.container}>
       <StoreHeader
@@ -222,6 +423,24 @@ export default function ProductsScreen() {
             />
           </View>
         </View>
+        {tab === "products" && restockPlannerError ? (
+          <View style={styles.pluginErrorWrap}>
+            <ThemedText type="small" style={styles.pluginError}>
+              Restock planner error: {restockPlannerError}
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setRefreshing(true);
+                load();
+              }}
+              style={styles.pluginRetryButton}>
+              <ThemedText type="smallBold" style={styles.pluginRetryText}>
+                Retry
+              </ThemedText>
+            </Pressable>
+          </View>
+        ) : null}
 
         {loading ? (
           <>
@@ -260,9 +479,16 @@ export default function ProductsScreen() {
                     selectedCategory === "all" ||
                     (selectedCategory === "uncategorized"
                       ? product.category_id == null
-                      : product.category_id === selectedCategory);
+                      : selectedCategory === "low-stock"
+                        ? lowStockProductIds.has(product.id)
+                        : product.category_id === selectedCategory);
                   return matchesSearch && matchesCategory;
                 })}
+                restockPlannerEnabled={restockPlannerEnabled}
+                lowStockProducts={lowStockProducts}
+                restockPlannerError={restockPlannerError}
+                onShowLowStock={() => setSelectedCategory("low-stock")}
+                onCreateRestockOrder={openRestockOrder}
                 onRefresh={() => {
                   setRefreshing(true);
                   load();
@@ -334,6 +560,214 @@ export default function ProductsScreen() {
           load();
         }}
       />
+
+      <Modal
+        visible={restockOrderVisible}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (!restockOrderSaving) setRestockOrderVisible(false);
+        }}>
+        <View style={styles.productModalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            disabled={restockOrderSaving}
+            onPress={() => setRestockOrderVisible(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close purchase order form"
+          />
+          <SafeAreaView style={styles.productModalSafeArea} edges={["bottom"]}>
+            <ThemedView style={styles.productModalSheet}>
+              <View style={styles.productModalHandle} />
+              <View style={styles.productModalHeader}>
+                <ThemedText
+                  type="subtitle"
+                  style={[styles.headerTitle, styles.flex]}
+                  numberOfLines={1}>
+                  Create purchase order
+                </ThemedText>
+                <Pressable
+                  disabled={restockOrderSaving}
+                  onPress={() => setRestockOrderVisible(false)}
+                  accessibilityRole="button"
+                  style={styles.productModalClose}>
+                  <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                    Close
+                  </ThemedText>
+                </Pressable>
+              </View>
+              <ScrollView
+                style={styles.productModalScroll}
+                contentContainerStyle={styles.formContent}
+                keyboardShouldPersistTaps="handled">
+                <View style={styles.field}>
+                  <ThemedText type="smallBold" style={styles.fieldLabel}>
+                    Supplier (optional)
+                  </ThemedText>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.restockSupplierChips}>
+                    <Pressable
+                      onPress={() => setRestockSupplierId(null)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: restockSupplierId == null }}
+                      style={[
+                        styles.restockSupplierChip,
+                        restockSupplierId == null && styles.chipActive,
+                      ]}>
+                      <ThemedText
+                        type="small"
+                        style={{
+                          color:
+                            restockSupplierId == null ? "#FFFFFF" : MUTED,
+                        }}>
+                        No supplier
+                      </ThemedText>
+                    </Pressable>
+                    {suppliers.map((supplier) => (
+                      <Pressable
+                        key={supplier.id}
+                        onPress={() => setRestockSupplierId(supplier.id)}
+                        accessibilityRole="button"
+                        accessibilityState={{
+                          selected: restockSupplierId === supplier.id,
+                        }}
+                        style={[
+                          styles.restockSupplierChip,
+                          restockSupplierId === supplier.id && styles.chipActive,
+                        ]}>
+                        <ThemedText
+                          type="small"
+                          style={{
+                            color:
+                              restockSupplierId === supplier.id
+                                ? "#FFFFFF"
+                                : MUTED,
+                          }}
+                          translate={false}>
+                          {supplier.supplier_name}
+                        </ThemedText>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                  <ThemedText type="small" style={styles.restockMuted}>
+                    This creates a pending purchase order. Update stock separately when goods arrive.
+                  </ThemedText>
+                </View>
+
+                <ThemedText type="smallBold" style={styles.fieldLabel}>
+                  Review suggested quantities and costs
+                </ThemedText>
+                {lowStockProducts.map(({ product, quantity, reorder }) => {
+                  const draft = restockOrderLines[product.id] ?? {
+                    quantity: "",
+                    costPrice: String(product.cost_price),
+                  };
+                  return (
+                    <View key={product.id} style={styles.restockDraftCard}>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.restockDraftName}
+                        translate={false}>
+                        {product.product_name}
+                      </ThemedText>
+                      <ThemedText type="small" style={styles.restockMuted}>
+                        Current: {quantity} {product.unit} · Reorder at{" "}
+                        {reorder} {product.unit}
+                      </ThemedText>
+                      <View style={styles.twoCol}>
+                        <View style={styles.field}>
+                          <ThemedText type="smallBold" style={styles.fieldLabel}>
+                            Order quantity
+                          </ThemedText>
+                          <TextInput
+                            style={inputStyle()}
+                            value={draft.quantity}
+                            onChangeText={(value) =>
+                              setRestockOrderLines((current) => ({
+                                ...current,
+                                [product.id]: {
+                                  ...draft,
+                                  quantity: value,
+                                },
+                              }))
+                            }
+                            placeholder="0"
+                            keyboardType="decimal-pad"
+                          />
+                        </View>
+                        <View style={styles.field}>
+                          <ThemedText type="smallBold" style={styles.fieldLabel}>
+                            Unit cost (PHP)
+                          </ThemedText>
+                          <TextInput
+                            style={inputStyle()}
+                            value={draft.costPrice}
+                            onChangeText={(value) =>
+                              setRestockOrderLines((current) => ({
+                                ...current,
+                                [product.id]: {
+                                  ...draft,
+                                  costPrice: value,
+                                },
+                              }))
+                            }
+                            placeholder="0.00"
+                            keyboardType="decimal-pad"
+                          />
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })}
+                <View style={styles.restockEstimate}>
+                  <ThemedText type="smallBold" style={styles.fieldLabel}>
+                    Estimated total
+                  </ThemedText>
+                  <ThemedText type="smallBold" style={styles.restockEstimateValue}>
+                    ₱
+                    {estimatedRestockTotal.toLocaleString("en-PH", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </ThemedText>
+                </View>
+                {restockOrderError ? (
+                  <ThemedText type="small" style={styles.restockOrderError}>
+                    {restockOrderError}
+                  </ThemedText>
+                ) : null}
+              </ScrollView>
+              <View style={styles.modalFooter}>
+                <Pressable
+                  disabled={restockOrderSaving}
+                  onPress={() => setRestockOrderVisible(false)}
+                  style={[styles.footerButton, styles.footerButtonOutline]}>
+                  <ThemedText type="smallBold" style={{ color: BRAND_PURPLE }}>
+                    Cancel
+                  </ThemedText>
+                </Pressable>
+                <Pressable
+                  disabled={restockOrderSaving}
+                  onPress={() => void createRestockOrder()}
+                  style={[
+                    styles.footerButton,
+                    styles.restockCreateButton,
+                    restockOrderSaving && styles.disabledButton,
+                  ]}>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.restockCreateButtonText}>
+                    {restockOrderSaving ? "Saving…" : "Create purchase order"}
+                  </ThemedText>
+                </Pressable>
+              </View>
+            </ThemedView>
+          </SafeAreaView>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -376,8 +810,105 @@ function productIllustration(name: string) {
   return "🧺";
 }
 
+function RestockPlannerPlugin({
+  products,
+  onShowLowStock,
+  onCreateRestockOrder,
+}: {
+  products: LowStockProduct[];
+  onShowLowStock: () => void;
+  onCreateRestockOrder: () => void;
+}) {
+  return (
+    <View style={styles.watchPluginCard}>
+      <View style={styles.watchPluginHeader}>
+        <View style={styles.watchPluginCopy}>
+          <ThemedText type="smallBold" style={styles.watchPluginTitle}>
+            Restock planner
+          </ThemedText>
+          <ThemedText type="small" style={styles.watchPluginDescription}>
+            Suggested quantities top stock up to each reorder level.
+          </ThemedText>
+        </View>
+        <View style={styles.watchPluginCount}>
+          <ThemedText type="smallBold" style={styles.watchPluginCountText}>
+            {products.length}
+          </ThemedText>
+        </View>
+      </View>
+      {products.length === 0 ? (
+        <ThemedText type="small" style={styles.watchPluginGood}>
+          No products need restocking.
+        </ThemedText>
+      ) : (
+        <>
+          {products
+            .slice(0, 3)
+            .map(({ product, quantity, reorder, suggestedQuantity }) => (
+              <View key={product.id} style={styles.watchPluginRow}>
+                <View style={styles.watchPluginProductCopy}>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.watchPluginProduct}
+                    translate={false}>
+                    {product.product_name}
+                  </ThemedText>
+                  <ThemedText type="small" style={styles.watchPluginStatus}>
+                    {quantity <= 0 ? "Out of stock" : "Low stock"} · {quantity}{" "}
+                    {product.unit}
+                  </ThemedText>
+                </View>
+                <View style={styles.watchPluginQuantity}>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.watchPluginQuantityValue}>
+                    {suggestedQuantity > 0
+                      ? `${suggestedQuantity.toLocaleString()} ${product.unit}`
+                      : reorder > 0
+                        ? "At reorder level"
+                        : "Set reorder level"}
+                  </ThemedText>
+                  <ThemedText type="small" style={styles.watchPluginStatus}>
+                    Suggested order
+                  </ThemedText>
+                </View>
+              </View>
+            ))}
+          <View style={styles.watchPluginActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View restock items"
+              onPress={onShowLowStock}
+              style={styles.watchPluginAction}>
+              <ThemedText type="smallBold" style={styles.watchPluginActionText}>
+                View restock items
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Create purchase order"
+              onPress={onCreateRestockOrder}
+              style={styles.watchPluginOrderAction}>
+              <ThemedText
+                type="smallBold"
+                style={styles.watchPluginOrderActionText}>
+                Create purchase order
+              </ThemedText>
+            </Pressable>
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
 function ProductsList({
   products,
+  restockPlannerEnabled,
+  lowStockProducts,
+  restockPlannerError,
+  onShowLowStock,
+  onCreateRestockOrder,
   onRefresh,
   refreshing,
   productCount,
@@ -392,6 +923,11 @@ function ProductsList({
   onMovement,
 }: {
   products: Product[];
+  restockPlannerEnabled: boolean;
+  lowStockProducts: LowStockProduct[];
+  restockPlannerError: string | null;
+  onShowLowStock: () => void;
+  onCreateRestockOrder: () => void;
   onRefresh: () => void;
   refreshing: boolean;
   productCount: number;
@@ -425,6 +961,13 @@ function ProductsList({
       ListHeaderComponent={
         <>
           <ProductHero productCount={productCount} />
+          {restockPlannerEnabled && !restockPlannerError ? (
+            <RestockPlannerPlugin
+              products={lowStockProducts}
+              onShowLowStock={onShowLowStock}
+              onCreateRestockOrder={onCreateRestockOrder}
+            />
+          ) : null}
           <ProductTabs
             productCount={productCount}
             tab={tab}
@@ -455,6 +998,39 @@ function ProductsList({
                 All
               </ThemedText>
             </Pressable>
+            {restockPlannerEnabled && !restockPlannerError ? (
+              <Pressable
+                onPress={onShowLowStock}
+                accessibilityRole="button"
+                accessibilityLabel="Low stock items"
+                accessibilityState={{
+                  selected: selectedCategory === "low-stock",
+                }}
+                style={[
+                  styles.chip,
+                  styles.lowStockChip,
+                  selectedCategory === "low-stock" && styles.chipActive,
+                ]}>
+                <ThemedText
+                  type="small"
+                  style={{
+                    color:
+                      selectedCategory === "low-stock" ? "#FFFFFF" : MUTED,
+                    fontWeight: "600",
+                  }}>
+                  Low stock
+                </ThemedText>
+                <ThemedText
+                  type="small"
+                  style={{
+                    color:
+                      selectedCategory === "low-stock" ? "#FFFFFF" : MUTED,
+                    fontWeight: "600",
+                  }}>
+                  {lowStockProducts.length}
+                </ThemedText>
+              </Pressable>
+            ) : null}
             {categories.map((category) => (
               <Pressable
                 key={category.id}
@@ -518,6 +1094,8 @@ function ProductsList({
           <ThemedText type="small" style={{ color: MUTED }}>
             {productCount === 0
               ? "No products yet. Tap the + button to add one."
+              : selectedCategory === "low-stock"
+                ? "No products need restocking."
               : "No products match this search or category."}
           </ThemedText>
         </View>
@@ -1637,6 +2215,123 @@ const styles = createAdaptiveStyles({
     justifyContent: "space-between",
     overflow: "hidden",
   },
+  watchPluginCard: {
+    gap: 9,
+    marginHorizontal: 18,
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: LINE,
+    backgroundColor: "#FFF6DB",
+  },
+  watchPluginHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  watchPluginCopy: { flex: 1, gap: 2 },
+  watchPluginTitle: { color: INK },
+  watchPluginDescription: { color: MUTED, fontSize: 11 },
+  watchPluginCount: {
+    minWidth: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+  },
+  watchPluginCountText: { color: RED },
+  watchPluginGood: { color: GREEN },
+  watchPluginRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingTop: 7,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: LINE,
+  },
+  watchPluginProductCopy: { flex: 1, gap: 2 },
+  watchPluginQuantity: {
+    alignItems: "flex-end",
+    gap: 2,
+  },
+  watchPluginProduct: { flex: 1, color: INK },
+  watchPluginStatus: { color: RED, fontSize: 10 },
+  watchPluginQuantityValue: { color: RED },
+  watchPluginActions: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  watchPluginAction: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: RED,
+  },
+  watchPluginActionText: { color: "#FFFFFF" },
+  watchPluginOrderAction: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: LINE,
+    backgroundColor: "#FFFFFF",
+  },
+  watchPluginOrderActionText: {
+    color: BRAND_PURPLE,
+    textAlign: "center",
+  },
+  restockSupplierChips: {
+    flexDirection: "row",
+    gap: 8,
+    paddingVertical: 2,
+  },
+  restockSupplierChip: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 13,
+    borderRadius: 16,
+    backgroundColor: "#F0EEE6",
+  },
+  restockMuted: { color: MUTED },
+  restockDraftCard: {
+    gap: 8,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: LINE,
+    borderRadius: 14,
+    backgroundColor: "#FFFFFF",
+  },
+  restockDraftName: { color: INK },
+  restockEstimate: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: BRAND_LAVENDER,
+  },
+  restockEstimateValue: { color: BRAND_PURPLE, fontSize: 16 },
+  restockOrderError: {
+    padding: 12,
+    borderRadius: 12,
+    color: RED,
+    backgroundColor: RED_BG,
+  },
+  restockCreateButton: { backgroundColor: BRAND_PURPLE },
+  restockCreateButtonText: { color: "#FFFFFF", textAlign: "center" },
+  disabledButton: { opacity: 0.6 },
   promoCopy: { flex: 1, gap: 4 },
   promoKicker: { color: GREEN, fontSize: 9, letterSpacing: 1 },
   promoTitle: { color: INK, fontSize: 17, lineHeight: 21, fontWeight: "800" },
@@ -1669,6 +2364,26 @@ const styles = createAdaptiveStyles({
     gap: Spacing.two,
   },
   errorText: { color: RED, textAlign: "center" },
+  pluginError: {
+    flex: 1,
+    color: RED,
+  },
+  pluginErrorWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 18,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: RED_BG,
+  },
+  pluginRetryButton: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  pluginRetryText: { color: RED },
   retryButton: { paddingVertical: Spacing.one },
 
   // List rows
@@ -1804,6 +2519,12 @@ const styles = createAdaptiveStyles({
     borderRadius: 20,
     backgroundColor: "#F0EEE6",
   },
+  lowStockChip: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
   chipActive: { backgroundColor: BRAND_PURPLE },
 
   // Modals
@@ -1846,7 +2567,7 @@ const styles = createAdaptiveStyles({
   },
   productModalClose: {
     minWidth: 58,
-    minHeight: 38,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 12,

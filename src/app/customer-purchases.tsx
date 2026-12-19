@@ -1,8 +1,14 @@
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect, usePathname } from "expo-router";
+import { SymbolView } from "expo-symbols";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { LocalizedPressable as Pressable } from "@/components/localized-controls";
 import { LocalizedTextInput as TextInput } from "@/components/localized-text-input";
+import {
+  translateText,
+  useAppLanguage,
+} from "@/components/app-language-provider";
 import { StoreHeader } from "@/components/store-header";
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -329,7 +335,91 @@ export default function CustomerPurchasesScreen() {
           </>
         )}
       </View>
+      <CustomerPurchasesMenuBar />
     </View>
+  );
+}
+
+const MENU_ITEMS = [
+  {
+    label: "Home",
+    route: "/home",
+    icon: { ios: "house.fill", android: "home", web: "home" },
+  },
+  {
+    label: "Products",
+    route: "/products",
+    icon: {
+      ios: "shippingbox.fill",
+      android: "inventory_2",
+      web: "inventory_2",
+    },
+  },
+  {
+    label: "Customers",
+    route: "/customers",
+    icon: { ios: "person.2.fill", android: "group", web: "group" },
+  },
+  {
+    label: "Utang",
+    route: "/utang",
+    icon: {
+      ios: "creditcard.fill",
+      android: "receipt_long",
+      web: "receipt_long",
+    },
+  },
+  {
+    label: "Buy",
+    route: "/buy",
+    icon: { ios: "cart.fill", android: "shopping_cart", web: "shopping_cart" },
+  },
+  {
+    label: "Explore",
+    route: "/explore",
+    icon: { ios: "safari.fill", android: "explore", web: "explore" },
+  },
+] as const;
+
+function CustomerPurchasesMenuBar() {
+  const pathname = usePathname();
+  const { language } = useAppLanguage();
+
+  return (
+    <SafeAreaView edges={["bottom"]} style={styles.menuSafeArea}>
+      <View style={styles.menuBar}>
+        {MENU_ITEMS.map((item) => {
+          const selected =
+            pathname === item.route ||
+            (pathname === "/customer-purchases" && item.label === "Explore");
+          const color = selected ? StoreColors.primary : StoreColors.muted;
+          return (
+            <Pressable
+              key={item.label}
+              accessibilityRole="tab"
+              accessibilityLabel={translateText(item.label, language)}
+              accessibilityState={{ selected }}
+              onPress={() => router.push(item.route)}
+              style={({ pressed }) => [
+                styles.menuItem,
+                selected && styles.menuItemSelected,
+                pressed && styles.menuItemPressed,
+              ]}>
+              <SymbolView name={item.icon} size={20} tintColor={color} />
+              <ThemedText
+                type="small"
+                numberOfLines={1}
+                style={[
+                  styles.menuLabel,
+                  { color, fontWeight: selected ? "700" : "600" },
+                ]}>
+                {item.label}
+              </ThemedText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </SafeAreaView>
   );
 }
 
@@ -399,6 +489,42 @@ const styles = createAdaptiveStyles({
     maxWidth: MaxContentWidth,
     alignSelf: "center",
     paddingHorizontal: 16,
+  },
+  menuSafeArea: {
+    backgroundColor: StoreColors.background,
+  },
+  menuBar: {
+    width: "100%",
+    maxWidth: 600,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  menuItem: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 56,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 3,
+    paddingHorizontal: 2,
+    borderRadius: 16,
+  },
+  menuItemSelected: {
+    backgroundColor: StoreColors.goldSoft,
+  },
+  menuItemPressed: {
+    opacity: 0.7,
+  },
+  menuLabel: {
+    fontSize: 10,
   },
   search: {
     minHeight: 48,

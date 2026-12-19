@@ -12,6 +12,8 @@ export interface DebtAccountSummary {
   obligation_count: number;
   last_obligation_date: string | null;
   overdue_centavos: number;
+  upcoming_due_centavos: number;
+  upcoming_due_date: string | null;
   next_due_date: string | null;
   oldest_unpaid_date: string | null;
   last_activity_date: string | null;

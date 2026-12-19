@@ -12,3 +12,4 @@ export * as purchaseOrderItemService from './purchaseOrderItemService';
 export * as saleService from './saleService';
 export * as saleItemService from './saleItemService';
 export * as utangService from './utangService';
+export * as expenseService from './expenseService';

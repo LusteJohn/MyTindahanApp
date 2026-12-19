@@ -14,6 +14,7 @@ export interface SaleItem {
   quantity: number;
   unit_price: number;
   subtotal: number;
+  unit_cost_centavos: number | null;
 }
 
 export interface NewSaleItem {
@@ -23,6 +24,7 @@ export interface NewSaleItem {
   quantity: number;
   unit_price?: number;
   subtotal?: number;
+  unit_cost_centavos?: number | null;
 }
 
 export interface UpdateSaleItem {
@@ -32,4 +34,5 @@ export interface UpdateSaleItem {
   quantity?: number;
   unit_price?: number;
   subtotal?: number;
+  unit_cost_centavos?: number | null;
 }

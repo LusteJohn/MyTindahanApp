@@ -6,6 +6,17 @@ import type {
   UpdatePurchaseOrder,
 } from '../models/PurchaseOrder';
 
+export interface PurchaseOrderLineInput {
+  product_id: number;
+  quantity: number;
+  cost_price: number;
+}
+
+export interface CreatePurchaseOrderWithItemsInput {
+  order: NewPurchaseOrder;
+  items: PurchaseOrderLineInput[];
+}
+
 /**
  * Service layer for the `purchase_orders` table.
  * Contains all direct SQL access for purchase orders.
@@ -52,6 +63,58 @@ export async function create(order: NewPurchaseOrder): Promise<number> {
     ]
   );
   return result.lastInsertRowId;
+}
+
+export async function createWithItems(
+  input: CreatePurchaseOrderWithItemsInput
+): Promise<number> {
+  const db = await getDatabase();
+  let orderId: number | null = null;
+
+  await db.withTransactionAsync(async () => {
+    const orderResult = await db.runAsync(
+      `INSERT INTO ${TABLES.purchaseOrders}
+         (supplier_id, order_number, order_date, status, total_amount, remarks)
+       VALUES (?, ?, ?, ?, 0, ?)`,
+      [
+        input.order.supplier_id ?? null,
+        input.order.order_number,
+        input.order.order_date ?? new Date().toISOString(),
+        input.order.status ?? 'pending',
+        input.order.remarks ?? null,
+      ]
+    );
+    orderId = orderResult.lastInsertRowId;
+
+    let totalAmount = 0;
+    for (const item of input.items) {
+      const subtotal =
+        Math.round(item.quantity * item.cost_price * 100) / 100;
+      totalAmount += subtotal;
+      await db.runAsync(
+        `INSERT INTO ${TABLES.purchaseOrderItems}
+           (purchase_order_id, product_id, quantity, cost_price, subtotal)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          orderId,
+          item.product_id,
+          item.quantity,
+          item.cost_price,
+          subtotal,
+        ]
+      );
+    }
+
+    await db.runAsync(
+      `UPDATE ${TABLES.purchaseOrders}
+       SET total_amount = ?, updated_at = datetime('now')
+       WHERE id = ?`,
+      [Math.round(totalAmount * 100) / 100, orderId]
+    );
+  });
+
+  if (orderId == null) throw new Error('Failed to create purchase order');
+  return orderId;
 }
 
 export async function update(

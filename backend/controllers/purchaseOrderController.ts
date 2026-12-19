@@ -1,4 +1,5 @@
 import * as purchaseOrderService from '../services/purchaseOrderService';
+import * as productService from '../services/productService';
 import * as supplierService from '../services/supplierService';
 import type {
   PurchaseOrder,
@@ -6,6 +7,7 @@ import type {
   UpdatePurchaseOrder,
 } from '../models/PurchaseOrder';
 import { fail, run, type ControllerResult } from './result';
+import type { CreatePurchaseOrderWithItemsInput } from '../services/purchaseOrderService';
 
 /**
  * Controller for the `purchase_orders` table.
@@ -42,6 +44,57 @@ export async function addPurchaseOrder(
     const existing = await purchaseOrderService.findByOrderNumber(input.order_number);
     if (existing) throw new Error('Order number already exists');
     return purchaseOrderService.create(input);
+  });
+}
+
+export async function addPurchaseOrderWithItems(
+  input: CreatePurchaseOrderWithItemsInput
+): Promise<ControllerResult<number>> {
+  if (!input.order.order_number?.trim()) {
+    return fail('Order number is required');
+  }
+  if (input.order.supplier_id != null && (
+    !Number.isInteger(input.order.supplier_id) ||
+    input.order.supplier_id <= 0
+  )) {
+    return fail('Invalid supplier id');
+  }
+  if (input.items.length === 0) {
+    return fail('A purchase order must have at least one item');
+  }
+  if (
+    input.items.some(
+      (item) =>
+        !Number.isInteger(item.product_id) ||
+        item.product_id <= 0 ||
+        !Number.isFinite(item.quantity) ||
+        item.quantity <= 0 ||
+        !Number.isFinite(item.cost_price) ||
+        item.cost_price < 0
+    )
+  ) {
+    return fail('Purchase order items need valid products, quantities, and costs');
+  }
+
+  return run(async () => {
+    if (input.order.supplier_id != null) {
+      const supplier = await supplierService.findById(input.order.supplier_id);
+      if (!supplier) throw new Error('Supplier not found');
+    }
+
+    const existing = await purchaseOrderService.findByOrderNumber(
+      input.order.order_number
+    );
+    if (existing) throw new Error('Order number already exists');
+
+    const products = await Promise.all(
+      input.items.map((item) => productService.findById(item.product_id))
+    );
+    if (products.some((product) => product == null)) {
+      throw new Error('One or more products could not be found');
+    }
+
+    return purchaseOrderService.createWithItems(input);
   });
 }
 
