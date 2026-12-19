@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Platform,
   ScrollView,
   View,
 } from "react-native";
@@ -39,6 +38,8 @@ type CartLine = {
   subtotal: number;
 };
 
+type BuyStep = 1 | 2 | 3;
+
 export default function BuyScreen() {
   const showAlert = useAppAlert();
   const { language } = useAppLanguage();
@@ -53,6 +54,7 @@ export default function BuyScreen() {
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(
     null,
   );
+  const [step, setStep] = useState<BuyStep>(1);
   const [discountInput, setDiscountInput] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -161,8 +163,7 @@ export default function BuyScreen() {
         `${customer.first_name} ${customer.last_name} ${customer.customer_code} ${customer.contact_number ?? ""}`
           .toLocaleLowerCase()
           .includes(query),
-      )
-      .slice(0, 8);
+      );
   }, [customerSearch, customers]);
   const cartLines = useMemo<CartLine[]>(
     () =>
@@ -274,6 +275,10 @@ export default function BuyScreen() {
       }
       setQuantities({});
       setDiscountInput("");
+      setSelectedCustomerId(null);
+      setCustomerSearch("");
+      setSearch("");
+      setStep(1);
       await load(true);
       showAlert("Sale recorded", `${transactionNumber}\n${formatPeso(total)}`);
     } catch (caught) {
@@ -342,359 +347,619 @@ export default function BuyScreen() {
         </View>
       ) : (
         <View style={styles.body}>
-          <View style={styles.customerCard}>
-            <View style={styles.customerHeader}>
-              <ThemedText type="smallBold" style={styles.sectionTitle}>
-                {translateText("Customer", language)}
-              </ThemedText>
-              {selectedCustomer ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setSelectedCustomerId(null);
-                    setCustomerSearch("");
-                    setError(null);
-                  }}
-                  style={styles.changeCustomerButton}>
-                  <ThemedText
-                    type="smallBold"
-                    style={styles.changeCustomerText}>
-                    {translateText("Change customer", language)}
-                  </ThemedText>
-                </Pressable>
-              ) : null}
-            </View>
-            {selectedCustomer ? (
-              <View style={styles.selectedCustomer}>
-                <ThemedText
-                  type="smallBold"
-                  style={styles.productName}
-                  numberOfLines={1}
-                  translate={false}>
-                  {selectedCustomer.first_name} {selectedCustomer.last_name}
-                  {selectedCustomer.contact_number
-                    ? ` · ${selectedCustomer.contact_number}`
-                    : ""}
+          <StepProgress step={step} compact={step === 2} />
+          {step === 1 ? (
+            <>
+              <View style={styles.stepIntro}>
+                <ThemedText type="smallBold" style={styles.sectionTitle}>
+                  Step 1 · Select customer
+                </ThemedText>
+                <ThemedText type="small" style={styles.muted}>
+                  Choose who is making this purchase.
                 </ThemedText>
               </View>
-            ) : (
-              <>
-                <ThemedText type="small" style={styles.muted}>
-                  {customers.length === 0
-                    ? "No active customers available. Add a customer first."
-                    : "Select a customer to record this sale."}
-                </ThemedText>
+              <View style={styles.searchBox}>
+                <ThemedText style={styles.searchIcon}>⌕</ThemedText>
                 <TextInput
-                  style={styles.customerSearchInput}
+                  style={styles.searchInput}
                   value={customerSearch}
                   onChangeText={setCustomerSearch}
                   placeholder="Search customers by name, code, or phone"
                   accessibilityLabel="Search customers by name, code, or phone"
                   placeholderTextColor={StoreColors.muted}
                 />
-                {matchingCustomers.length > 0 ? (
-                  <ScrollView
-                    style={styles.customerOptions}
-                    nestedScrollEnabled
-                    keyboardShouldPersistTaps="handled">
-                    {matchingCustomers.map((customer) => (
-                      <Pressable
-                        key={customer.id}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          setSelectedCustomerId(customer.id);
-                          setCustomerSearch("");
-                          setError(null);
-                        }}
-                        style={styles.customerOption}>
+              </View>
+              <FlatList
+                data={matchingCustomers}
+                keyExtractor={(customer) => String(customer.id)}
+                style={styles.stepList}
+                contentContainerStyle={styles.productList}
+                refreshing={refreshing}
+                onRefresh={() => void load(true)}
+                ListEmptyComponent={
+                  <View style={styles.empty}>
+                    <ThemedText type="smallBold" style={styles.productName}>
+                      {customers.length === 0
+                        ? "No active customers available. Add a customer first."
+                        : "No customers match your search."}
+                    </ThemedText>
+                  </View>
+                }
+                renderItem={({ item }) => (
+                  <Pressable
+                    accessibilityRole="radio"
+                    accessibilityState={{
+                      selected: selectedCustomerId === item.id,
+                    }}
+                    onPress={() => {
+                      setSelectedCustomerId(item.id);
+                      setError(null);
+                    }}
+                    style={[
+                      styles.customerOption,
+                      selectedCustomerId === item.id &&
+                        styles.customerOptionSelected,
+                    ]}>
+                    <View style={styles.customerOptionCopy}>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.productName}
+                        translate={false}>
+                        {item.first_name} {item.last_name}
+                      </ThemedText>
+                      <ThemedText
+                        type="small"
+                        style={styles.muted}
+                        translate={false}>
+                        {item.customer_code}
+                        {item.contact_number ? ` · ${item.contact_number}` : ""}
+                      </ThemedText>
+                    </View>
+                    <ThemedText type="smallBold" style={styles.selectionMark}>
+                      {selectedCustomerId === item.id ? "✓" : "○"}
+                    </ThemedText>
+                  </Pressable>
+                )}
+              />
+              <SafeAreaView style={styles.stepFooter} edges={["bottom"]}>
+                {error ? (
+                  <ThemedText type="small" style={styles.error}>
+                    {error}
+                  </ThemedText>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={selectedCustomerId == null}
+                  onPress={() => {
+                    if (selectedCustomerId == null) {
+                      setError("Select a customer before continuing.");
+                      return;
+                    }
+                    setError(null);
+                    setStep(2);
+                  }}
+                  style={[
+                    styles.checkoutButton,
+                    selectedCustomerId == null &&
+                      styles.checkoutButtonDisabled,
+                  ]}>
+                  <ThemedText type="smallBold" style={styles.checkoutButtonText}>
+                    Continue to products
+                  </ThemedText>
+                </Pressable>
+              </SafeAreaView>
+            </>
+          ) : step === 2 ? (
+            <>
+              <View style={[styles.stepIntro, styles.stepIntroCompact]}>
+                <View style={styles.customerHeader}>
+                  <View style={styles.customerOptionCopy}>
+                    <ThemedText type="smallBold" style={styles.sectionTitle}>
+                      Step 2 · Products
+                    </ThemedText>
+                    <ThemedText type="small" style={styles.muted} numberOfLines={1} translate={false}>
+                      {selectedCustomer
+                        ? `${selectedCustomer.first_name} ${selectedCustomer.last_name}`
+                        : ""}
+                    </ThemedText>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setStep(1)}
+                    style={styles.changeCustomerButtonCompact}>
+                    <ThemedText
+                      type="smallBold"
+                      style={styles.changeCustomerText}>
+                      Change customer
+                    </ThemedText>
+                  </Pressable>
+                </View>
+              </View>
+              <View style={[styles.searchBox, styles.searchBoxCompact]}>
+                <ThemedText style={styles.searchIcon}>⌕</ThemedText>
+                <TextInput
+                  style={[styles.searchInput, styles.searchInputCompact]}
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Search products by name or barcode"
+                  accessibilityLabel="Search products by name or barcode"
+                  placeholderTextColor={StoreColors.muted}
+                  returnKeyType="search"
+                />
+              </View>
+              {categories.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={[
+                    styles.categoryRow,
+                    styles.categoryRowCompact,
+                  ]}>
+                  <CategoryChip
+                    label="All categories"
+                    selected={activeCategoryId === null}
+                    onPress={() => setActiveCategoryId(null)}
+                    compact
+                  />
+                  {categories.map((category) => (
+                    <CategoryChip
+                      key={category.id}
+                      label={category.category_name}
+                      selected={activeCategoryId === category.id}
+                      onPress={() => setActiveCategoryId(category.id)}
+                      compact
+                    />
+                  ))}
+                </ScrollView>
+              ) : null}
+              <FlatList
+                data={filteredProducts}
+                keyExtractor={(item) => String(item.id)}
+                style={styles.productListViewport}
+                contentContainerStyle={styles.productList}
+                refreshing={refreshing}
+                onRefresh={() => void load(true)}
+                ListEmptyComponent={
+                  <View style={styles.empty}>
+                    <ThemedText type="smallBold" style={styles.productName}>
+                      {products.length === 0
+                        ? "No active products available."
+                        : "No products match your search."}
+                    </ThemedText>
+                  </View>
+                }
+                renderItem={({ item }) => (
+                  <ProductSelectionRow
+                    product={item}
+                    stock={stockByProduct.get(item.id) ?? 0}
+                    quantityInput={quantities[item.id] ?? ""}
+                    onQuantityChange={(value) =>
+                      changeQuantity(item.id, value)
+                    }
+                    onAdjust={(change) => adjustQuantity(item, change)}
+                  />
+                )}
+                ListFooterComponent={cartSummary ?? undefined}
+              />
+              <SafeAreaView style={styles.stepFooter} edges={["bottom"]}>
+                <View style={styles.summaryRow}>
+                  <ThemedText type="small" style={styles.muted}>
+                    {cartLines.length} products · {formatQuantity(selectedQuantity)} items
+                  </ThemedText>
+                  <ThemedText type="smallBold" style={styles.summaryAmount}>
+                    {formatPeso(subtotal)}
+                  </ThemedText>
+                </View>
+                {error ? (
+                  <ThemedText type="small" style={styles.error}>
+                    {error}
+                  </ThemedText>
+                ) : null}
+                <View style={styles.footerButtonRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setStep(1)}
+                    style={[styles.checkoutButton, styles.secondaryButton]}>
+                    <ThemedText
+                      type="smallBold"
+                      style={styles.secondaryButtonText}>
+                      Back
+                    </ThemedText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={cartLines.length === 0 || hasStockIssue || hasInvalidQuantity}
+                    onPress={() => {
+                      setError(null);
+                      setStep(3);
+                    }}
+                    style={[
+                      styles.checkoutButton,
+                      styles.footerButtonPrimary,
+                      (cartLines.length === 0 ||
+                        hasStockIssue ||
+                        hasInvalidQuantity) &&
+                        styles.checkoutButtonDisabled,
+                    ]}>
+                    <ThemedText type="smallBold" style={styles.checkoutButtonText}>
+                      Review purchase
+                    </ThemedText>
+                  </Pressable>
+                </View>
+              </SafeAreaView>
+            </>
+          ) : (
+            <>
+              <ScrollView
+                style={styles.reviewScroll}
+                contentContainerStyle={styles.reviewContent}
+                keyboardShouldPersistTaps="handled">
+                <ThemedText type="smallBold" style={styles.sectionTitle}>
+                  Step 3 · Review purchase
+                </ThemedText>
+                <View style={styles.reviewCard}>
+                  <View style={styles.customerHeader}>
+                    <ThemedText type="smallBold" style={styles.productName}>
+                      Customer
+                    </ThemedText>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setStep(1)}
+                      style={styles.changeCustomerButton}>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.changeCustomerText}>
+                        Change
+                      </ThemedText>
+                    </Pressable>
+                  </View>
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.productName}
+                    translate={false}>
+                    {selectedCustomer
+                      ? `${selectedCustomer.first_name} ${selectedCustomer.last_name}`
+                      : "Select a customer"}
+                  </ThemedText>
+                  {selectedCustomer?.contact_number ? (
+                    <ThemedText
+                      type="small"
+                      style={styles.muted}
+                      translate={false}>
+                      {selectedCustomer.contact_number}
+                    </ThemedText>
+                  ) : null}
+                </View>
+                <View style={styles.reviewCard}>
+                  <View style={styles.customerHeader}>
+                    <ThemedText type="smallBold" style={styles.productName}>
+                      Products · {cartLines.length}
+                    </ThemedText>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setStep(2)}
+                      style={styles.changeCustomerButton}>
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.changeCustomerText}>
+                        Edit items
+                      </ThemedText>
+                    </Pressable>
+                  </View>
+                  {cartLines.map((line) => (
+                    <View key={line.product.id} style={styles.reviewLine}>
+                      <View style={styles.cartLineName}>
                         <ThemedText
                           type="smallBold"
                           style={styles.productName}
                           translate={false}>
-                          {customer.first_name} {customer.last_name}
+                          {line.product.product_name}
                         </ThemedText>
-                        <ThemedText
-                          type="small"
-                          style={styles.muted}
-                          translate={false}>
-                          {customer.customer_code}
-                          {customer.contact_number
-                            ? ` · ${customer.contact_number}`
-                            : ""}
+                        <ThemedText type="small" style={styles.muted}>
+                          {formatQuantity(line.quantity)} ×{" "}
+                          {formatPeso(line.product.selling_price)} · stock{" "}
+                          {formatQuantity(
+                            stockByProduct.get(line.product.id) ?? 0,
+                          )}{" "}
+                          →{" "}
+                          {formatQuantity(
+                            (stockByProduct.get(line.product.id) ?? 0) -
+                              line.quantity,
+                          )}{" "}
+                          {line.product.unit}
                         </ThemedText>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                ) : customerSearch.trim() ? (
-                  <ThemedText type="small" style={styles.muted}>
-                    No customers match your search.
-                  </ThemedText>
-                ) : null}
-              </>
-            )}
-            {!selectedCustomer ? (
-            <ThemedText type="small" style={styles.customerHint}>
-              Customer purchases are saved as cash sales. For credit, use Utang.
-            </ThemedText>
-            ) : null}
-          </View>
-          <View style={styles.searchBox}>
-            <ThemedText style={styles.searchIcon}>⌕</ThemedText>
-            <TextInput
-              style={styles.searchInput}
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search products by name or barcode"
-              accessibilityLabel="Search products by name or barcode"
-              placeholderTextColor={StoreColors.muted}
-              returnKeyType="search"
-            />
-          </View>
-          {categories.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.categoryRow}>
-              <CategoryChip
-                label="All categories"
-                selected={activeCategoryId === null}
-                onPress={() => setActiveCategoryId(null)}
-              />
-              {categories.map((category) => (
-                <CategoryChip
-                  key={category.id}
-                  label={category.category_name}
-                  selected={activeCategoryId === category.id}
-                  onPress={() => setActiveCategoryId(category.id)}
-                />
-              ))}
-            </ScrollView>
-          ) : null}
-          <FlatList
-            data={filteredProducts}
-            keyExtractor={(item) => String(item.id)}
-            style={styles.productListViewport}
-            contentContainerStyle={styles.productList}
-            refreshing={refreshing}
-            onRefresh={() => void load(true)}
-            ListHeaderComponent={
-              <ThemedText type="small" style={styles.capacityHint}>
-                Available stock sets the maximum quantity for each item.
-              </ThemedText>
-            }
-            ListEmptyComponent={
-              <View style={styles.empty}>
-                <ThemedText type="smallBold" style={styles.productName}>
-                  {products.length === 0
-                    ? "No active products available."
-                    : "No products match your search."}
-                </ThemedText>
-                {products.length === 0 ? (
-                  <ThemedText type="small" style={styles.muted}>
-                    Add products and stock before recording a sale.
-                  </ThemedText>
-                ) : null}
-              </View>
-            }
-            renderItem={({ item }) => {
-              const stock = stockByProduct.get(item.id) ?? 0;
-              const rawQuantity = quantities[item.id] ?? "";
-              const quantity = Number(rawQuantity || 0);
-              const isSelected = Number.isFinite(quantity) && quantity > 0;
-              const overStock = isSelected && quantity > stock;
-              const imageSource = resolveProductImageSource(item.image_uri);
-              return (
-                <View style={styles.productCard}>
-                  {imageSource ? (
-                    <Image
-                      source={imageSource}
-                      accessibilityLabel={`${item.product_name} image`}
-                      resizeMode="contain"
-                      style={styles.productImage}
-                    />
-                  ) : (
-                    <View style={styles.productImagePlaceholder}>
-                      <ThemedText
-                        type="smallBold"
-                        style={styles.productImagePlaceholderText}
-                        translate={false}>
-                        {item.product_name.charAt(0).toUpperCase()}
+                      </View>
+                      <ThemedText type="smallBold" style={styles.cartLineTotal}>
+                        {formatPeso(line.subtotal)}
                       </ThemedText>
                     </View>
-                  )}
-                  <View style={styles.productCopy}>
-                    <ThemedText
-                      type="smallBold"
-                      numberOfLines={2}
-                      style={styles.productName}
-                      translate={false}>
-                      {item.product_name}
-                    </ThemedText>
+                  ))}
+                </View>
+                <View style={styles.reviewCard}>
+                  <ThemedText type="smallBold" style={styles.productName}>
+                    Sale discount (optional)
+                  </ThemedText>
+                  <TextInput
+                    accessibilityLabel="Sale discount (optional)"
+                    style={styles.discountInput}
+                    value={discountInput}
+                    onChangeText={(value) => {
+                      if (/^\d*\.?\d*$/.test(value)) setDiscountInput(value);
+                    }}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    placeholderTextColor={StoreColors.muted}
+                  />
+                  <View style={styles.reviewSummaryRow}>
                     <ThemedText type="small" style={styles.muted}>
-                      {formatPeso(item.selling_price)} / {item.unit}
+                      Subtotal
                     </ThemedText>
-                    <ThemedText
-                      type="smallBold"
-                      style={[
-                        styles.stockLabel,
-                        stock <= 0 && styles.stockUnavailable,
-                      ]}>
-                      {translateText("Available", language)}:{" "}
-                      {formatQuantity(stock)} {item.unit}
+                    <ThemedText type="smallBold" style={styles.summaryAmount}>
+                      {formatPeso(subtotal)}
                     </ThemedText>
-                    {overStock ? (
-                      <ThemedText type="smallBold" style={styles.error}>
-                        {translateText("Capacity reached", language)} ·{" "}
-                        {translateText("Available", language)}{" "}
-                        {formatQuantity(stock)}
-                      </ThemedText>
-                    ) : null}
                   </View>
-                  <View style={styles.quantityControl}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove one ${item.product_name}`}
-                      accessibilityState={{
-                        disabled: !isSelected || stock <= 0,
-                      }}
-                      disabled={!isSelected || stock <= 0}
-                      onPress={() => adjustQuantity(item, -1)}
-                      style={[
-                        styles.quantityButton,
-                        (!isSelected || stock <= 0) && styles.buttonDisabled,
-                      ]}>
-                      <ThemedText type="smallBold" style={styles.quantityButtonText}>
-                        −
+                  {discount > 0 && Number.isFinite(discount) ? (
+                    <View style={styles.reviewSummaryRow}>
+                      <ThemedText type="small" style={styles.muted}>
+                        Discount
                       </ThemedText>
-                    </Pressable>
-                    <TextInput
-                      accessibilityLabel={`${item.product_name} quantity`}
-                      value={rawQuantity}
-                      onChangeText={(value) => changeQuantity(item.id, value)}
-                      keyboardType="decimal-pad"
-                      maxLength={10}
-                      placeholder="0"
-                      placeholderTextColor={StoreColors.muted}
-                      style={[styles.quantityInput, overStock && styles.quantityInputError]}
-                    />
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Add one ${item.product_name}`}
-                      accessibilityState={{
-                        disabled: stock <= 0 || quantity >= stock,
-                      }}
-                      disabled={stock <= 0 || quantity >= stock}
-                      onPress={() => adjustQuantity(item, 1)}
-                      style={[
-                        styles.quantityButton,
-                        (stock <= 0 || quantity >= stock) &&
-                          styles.buttonDisabled,
-                      ]}>
-                      <ThemedText type="smallBold" style={styles.quantityButtonText}>
-                        +
+                      <ThemedText type="smallBold" style={styles.summaryAmount}>
+                        −{formatPeso(discount)}
                       </ThemedText>
-                    </Pressable>
+                    </View>
+                  ) : null}
+                  <View style={[styles.reviewSummaryRow, styles.reviewTotalRow]}>
+                    <ThemedText type="smallBold" style={styles.totalLabel}>
+                      Total due
+                    </ThemedText>
+                    <ThemedText type="subtitle" style={styles.totalAmount}>
+                      {formatPeso(total)}
+                    </ThemedText>
                   </View>
                 </View>
-              );
-            }}
-            ListFooterComponent={cartSummary ?? undefined}
-          />
-          <SafeAreaView style={styles.checkoutFooter} edges={["bottom"]}>
-            <View style={styles.discountRow}>
-              <ThemedText type="smallBold" style={styles.discountLabel}>
-                Sale discount (optional)
-              </ThemedText>
-              <TextInput
-                accessibilityLabel="Sale discount (optional)"
-                style={styles.discountInput}
-                value={discountInput}
-                onChangeText={(value) => {
-                  if (/^\d*\.?\d*$/.test(value)) setDiscountInput(value);
-                }}
-                keyboardType="decimal-pad"
-                placeholder="0.00"
-                placeholderTextColor={StoreColors.muted}
-              />
-            </View>
-            <View style={styles.summaryRow}>
-              <ThemedText type="small" style={styles.muted}>
-                Subtotal · {cartLines.length}{" "}
-                {translateText("selected", language)} ·{" "}
-                {formatQuantity(selectedQuantity)}{" "}
-                {translateText("items · quantity", language)}
-              </ThemedText>
-              <ThemedText type="smallBold" style={styles.summaryAmount}>
-                {formatPeso(subtotal)}
-              </ThemedText>
-            </View>
-            {discount > 0 && Number.isFinite(discount) ? (
-              <View style={styles.summaryRow}>
-                <ThemedText type="small" style={styles.muted}>
-                  Discount
-                </ThemedText>
-                <ThemedText type="smallBold" style={styles.summaryAmount}>
-                  −{formatPeso(discount)}
-                </ThemedText>
-              </View>
-            ) : null}
-            <View style={styles.totalRow}>
-              <ThemedText type="smallBold" style={styles.totalLabel}>
-                Total due
-              </ThemedText>
-              <ThemedText type="subtitle" style={styles.totalAmount}>
-                {formatPeso(total)}
-              </ThemedText>
-            </View>
-            {error ? (
-              <ThemedText type="small" style={styles.error}>
-                {error}
-              </ThemedText>
-            ) : null}
-            {!discountIsValid && discountInput.trim() !== "" ? (
-              <ThemedText type="small" style={styles.error}>
-                {!Number.isFinite(discount)
-                  ? "Enter a valid discount amount."
-                  : "Discount cannot exceed the sale subtotal."}
-              </ThemedText>
-            ) : null}
-            {hasInvalidQuantity ? (
-              <ThemedText type="small" style={styles.error}>
-                Enter a valid product quantity.
-              </ThemedText>
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void checkout(createTransactionNumber())}
-              disabled={
-                saving ||
-                selectedCustomerId == null ||
-                cartLines.length === 0 ||
-                hasStockIssue ||
-                hasInvalidQuantity ||
-                !discountIsValid
-              }
-              style={[
-                styles.checkoutButton,
-                (saving ||
-                  selectedCustomerId == null ||
-                  cartLines.length === 0 ||
-                  hasStockIssue ||
-                  hasInvalidQuantity ||
-                  !discountIsValid) &&
-                  styles.checkoutButtonDisabled,
-              ]}>
-              {saving ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <ThemedText type="smallBold" style={styles.checkoutButtonText}>
-                  Record purchase · {formatPeso(total)}
-                </ThemedText>
-              )}
-            </Pressable>
-          </SafeAreaView>
+                {error ? (
+                  <ThemedText type="small" style={styles.error}>
+                    {error}
+                  </ThemedText>
+                ) : null}
+                {!discountIsValid && discountInput.trim() !== "" ? (
+                  <ThemedText type="small" style={styles.error}>
+                    {!Number.isFinite(discount)
+                      ? "Enter a valid discount amount."
+                      : "Discount cannot exceed the sale subtotal."}
+                  </ThemedText>
+                ) : null}
+              </ScrollView>
+              <SafeAreaView style={styles.stepFooter} edges={["bottom"]}>
+                <View style={styles.footerButtonRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setStep(2)}
+                    style={[styles.checkoutButton, styles.secondaryButton]}>
+                    <ThemedText
+                      type="smallBold"
+                      style={styles.secondaryButtonText}>
+                      Edit products
+                    </ThemedText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={
+                      saving ||
+                      selectedCustomerId == null ||
+                      cartLines.length === 0 ||
+                      hasStockIssue ||
+                      hasInvalidQuantity ||
+                      !discountIsValid
+                    }
+                    onPress={() => void checkout(createTransactionNumber())}
+                    style={[
+                      styles.checkoutButton,
+                      styles.footerButtonPrimary,
+                      (saving ||
+                        selectedCustomerId == null ||
+                        cartLines.length === 0 ||
+                        hasStockIssue ||
+                        hasInvalidQuantity ||
+                        !discountIsValid) &&
+                        styles.checkoutButtonDisabled,
+                    ]}>
+                    {saving ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <ThemedText
+                        type="smallBold"
+                        style={styles.checkoutButtonText}>
+                        Confirm purchase
+                      </ThemedText>
+                    )}
+                  </Pressable>
+                </View>
+              </SafeAreaView>
+            </>
+          )}
         </View>
       )}
+    </View>
+  );
+}
+
+function StepProgress({
+  step,
+  compact = false,
+}: {
+  step: BuyStep;
+  compact?: boolean;
+}) {
+  const steps = [
+    { number: 1, title: "Customer" },
+    { number: 2, title: "Products" },
+    { number: 3, title: "Review" },
+  ] as const;
+
+  return (
+    <View
+      style={[
+        styles.stepProgress,
+        compact && styles.stepProgressCompact,
+      ]}
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 1, max: 3, now: step }}>
+      {steps.map((entry, index) => {
+        const complete = step > entry.number;
+        const active = step === entry.number;
+        return (
+          <View key={entry.number} style={styles.stepProgressItem}>
+            <View
+              style={[
+                styles.stepProgressNumber,
+                compact && styles.stepProgressNumberCompact,
+                (active || complete) && styles.stepProgressNumberActive,
+              ]}>
+              <ThemedText
+                type="smallBold"
+                style={[
+                  styles.stepProgressNumberText,
+                  (active || complete) && styles.stepProgressNumberTextActive,
+                ]}>
+                {complete ? "✓" : entry.number}
+              </ThemedText>
+            </View>
+            <ThemedText
+              type="small"
+              style={[
+                styles.stepProgressLabel,
+                active && styles.stepProgressLabelActive,
+              ]}>
+              {entry.title}
+            </ThemedText>
+            {index < steps.length - 1 ? (
+              <View
+                style={[
+                  styles.stepProgressLine,
+                  complete && styles.stepProgressLineActive,
+                ]}
+              />
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function ProductSelectionRow({
+  product,
+  stock,
+  quantityInput,
+  onQuantityChange,
+  onAdjust,
+}: {
+  product: Product;
+  stock: number;
+  quantityInput: string;
+  onQuantityChange: (value: string) => void;
+  onAdjust: (change: number) => void;
+}) {
+  const { language } = useAppLanguage();
+  const quantity = Number(quantityInput || 0);
+  const isSelected = Number.isFinite(quantity) && quantity > 0;
+  const overStock = isSelected && quantity > stock;
+  const imageSource = resolveProductImageSource(product.image_uri);
+
+  return (
+    <View style={[styles.productCard, styles.productCardCompact]}>
+      {imageSource ? (
+        <Image
+          source={imageSource}
+          accessibilityLabel={`${product.product_name} image`}
+          resizeMode="contain"
+          style={[styles.productImage, styles.productImageCompact]}
+        />
+      ) : (
+        <View
+          style={[
+            styles.productImagePlaceholder,
+            styles.productImageCompact,
+          ]}>
+          <ThemedText
+            type="smallBold"
+            style={styles.productImagePlaceholderText}
+            translate={false}>
+            {product.product_name.charAt(0).toUpperCase()}
+          </ThemedText>
+        </View>
+      )}
+      <View style={styles.productCopy}>
+        <ThemedText
+          type="smallBold"
+          numberOfLines={2}
+          style={styles.productName}
+          translate={false}>
+          {product.product_name}
+        </ThemedText>
+        <ThemedText type="small" style={styles.muted}>
+          {formatPeso(product.selling_price)} / {product.unit}
+        </ThemedText>
+        <ThemedText
+          type="smallBold"
+          style={[
+            styles.stockLabel,
+            stock <= 0 && styles.stockUnavailable,
+          ]}>
+          {translateText("Available", language)}: {formatQuantity(stock)}{" "}
+          {product.unit}
+        </ThemedText>
+        {overStock ? (
+          <ThemedText type="smallBold" style={styles.error}>
+            {translateText("Capacity reached", language)} ·{" "}
+            {translateText("Available", language)} {formatQuantity(stock)}
+          </ThemedText>
+        ) : null}
+      </View>
+      <View style={styles.quantityControl}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Remove one ${product.product_name}`}
+          accessibilityState={{ disabled: !isSelected || stock <= 0 }}
+          disabled={!isSelected || stock <= 0}
+          onPress={() => onAdjust(-1)}
+          style={[
+            styles.quantityButton,
+            (!isSelected || stock <= 0) && styles.buttonDisabled,
+          ]}>
+          <ThemedText type="smallBold" style={styles.quantityButtonText}>
+            −
+          </ThemedText>
+        </Pressable>
+        <TextInput
+          accessibilityLabel={`${product.product_name} quantity`}
+          value={quantityInput}
+          onChangeText={onQuantityChange}
+          keyboardType="decimal-pad"
+          maxLength={10}
+          placeholder="0"
+          placeholderTextColor={StoreColors.muted}
+          style={[
+            styles.quantityInput,
+            overStock && styles.quantityInputError,
+          ]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Add one ${product.product_name}`}
+          accessibilityState={{ disabled: stock <= 0 || quantity >= stock }}
+          disabled={stock <= 0 || quantity >= stock}
+          onPress={() => onAdjust(1)}
+          style={[
+            styles.quantityButton,
+            (stock <= 0 || quantity >= stock) && styles.buttonDisabled,
+          ]}>
+          <ThemedText type="smallBold" style={styles.quantityButtonText}>
+            +
+          </ThemedText>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -703,17 +968,23 @@ function CategoryChip({
   label,
   selected,
   onPress,
+  compact = false,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
+  compact?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
       onPress={onPress}
-      style={[styles.categoryChip, selected && styles.categoryChipSelected]}>
+      style={[
+        styles.categoryChip,
+        compact && styles.categoryChipCompact,
+        selected && styles.categoryChipSelected,
+      ]}>
       <ThemedText
         type="smallBold"
         style={{
@@ -780,10 +1051,87 @@ const styles = createAdaptiveStyles({
     color: StoreColors.ink,
     fontSize: 16,
   },
+  stepProgress: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    backgroundColor: StoreColors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: StoreColors.line,
+  },
+  stepProgressCompact: {
+    paddingVertical: 5,
+  },
+  stepProgressItem: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  stepProgressNumber: {
+    width: 26,
+    height: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.background,
+  },
+  stepProgressNumberCompact: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+  },
+  stepProgressNumberActive: {
+    borderColor: StoreColors.primary,
+    backgroundColor: StoreColors.primary,
+  },
+  stepProgressNumberText: {
+    color: StoreColors.muted,
+    fontSize: 12,
+  },
+  stepProgressNumberTextActive: {
+    color: "#FFFFFF",
+  },
+  stepProgressLabel: {
+    color: StoreColors.muted,
+    fontSize: 12,
+  },
+  stepProgressLabelActive: {
+    color: StoreColors.primary,
+    fontWeight: "700",
+  },
+  stepProgressLine: {
+    flex: 1,
+    height: 1,
+    marginHorizontal: 3,
+    backgroundColor: StoreColors.line,
+  },
+  stepProgressLineActive: {
+    backgroundColor: StoreColors.primary,
+  },
+  stepIntro: {
+    gap: 3,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+  stepIntroCompact: {
+    gap: 0,
+    paddingTop: 5,
+  },
+  stepList: {
+    flex: 1,
+  },
   categoryRow: {
     gap: 8,
     paddingHorizontal: 16,
     paddingBottom: 8,
+  },
+  categoryRowCompact: {
+    gap: 6,
+    paddingBottom: 4,
   },
   categoryChip: {
     minHeight: 40,
@@ -798,6 +1146,19 @@ const styles = createAdaptiveStyles({
     backgroundColor: StoreColors.primary,
     borderColor: StoreColors.primary,
   },
+  categoryChipCompact: {
+    minHeight: 40,
+    paddingHorizontal: 11,
+  },
+  searchBoxCompact: {
+    marginTop: 5,
+    marginBottom: 4,
+    borderRadius: 13,
+  },
+  searchInputCompact: {
+    minHeight: 44,
+    paddingVertical: 6,
+  },
   productListViewport: {
     flex: 1,
     minHeight: 140,
@@ -808,26 +1169,18 @@ const styles = createAdaptiveStyles({
     paddingHorizontal: 12,
     paddingBottom: 12,
   },
-  customerCard: {
-    gap: 4,
-    marginHorizontal: 16,
-    marginTop: 12,
-    padding: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: StoreColors.line,
-    backgroundColor: StoreColors.surface,
-  },
   customerHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
   },
-  selectedCustomer: {
-    gap: 1,
-  },
   changeCustomerButton: {
+    minHeight: 40,
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  changeCustomerButtonCompact: {
     minHeight: 40,
     justifyContent: "center",
     paddingHorizontal: 8,
@@ -835,30 +1188,93 @@ const styles = createAdaptiveStyles({
   changeCustomerText: {
     color: StoreColors.primary,
   },
-  customerSearchInput: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 12,
+  customerOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: StoreColors.line,
-    backgroundColor: StoreColors.background,
-    color: StoreColors.ink,
-    fontSize: 15,
+    backgroundColor: StoreColors.surface,
   },
-  customerOptions: {
-    maxHeight: 150,
-    borderRadius: 10,
+  customerOptionSelected: {
+    borderColor: StoreColors.primary,
+    backgroundColor: StoreColors.pale,
   },
-  customerOption: {
-    minHeight: 48,
-    justifyContent: "center",
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: StoreColors.line,
+  customerOptionCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  selectionMark: {
+    color: StoreColors.primary,
+    fontSize: 18,
   },
   customerHint: {
     color: StoreColors.muted,
     fontSize: 12,
+  },
+  stepFooter: {
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 8,
+    borderTopWidth: 1,
+    borderTopColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  footerButtonRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  footerButtonPrimary: {
+    flex: 1,
+  },
+  secondaryButton: {
+    borderWidth: 1,
+    borderColor: StoreColors.outline,
+    backgroundColor: StoreColors.surface,
+  },
+  secondaryButtonText: {
+    color: StoreColors.primary,
+  },
+  reviewScroll: {
+    flex: 1,
+  },
+  reviewContent: {
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 16,
+  },
+  reviewCard: {
+    gap: 8,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: StoreColors.line,
+    backgroundColor: StoreColors.surface,
+  },
+  reviewLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: StoreColors.line,
+  },
+  reviewSummaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  reviewTotalRow: {
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: StoreColors.line,
   },
   capacityHint: {
     color: StoreColors.muted,
@@ -875,11 +1291,19 @@ const styles = createAdaptiveStyles({
     borderColor: StoreColors.line,
     backgroundColor: StoreColors.surface,
   },
+  productCardCompact: {
+    gap: 8,
+    padding: 8,
+  },
   productImage: {
     width: 52,
     height: 52,
     borderRadius: 12,
     backgroundColor: StoreColors.background,
+  },
+  productImageCompact: {
+    width: 44,
+    height: 44,
   },
   productImagePlaceholder: {
     width: 52,
@@ -975,25 +1399,6 @@ const styles = createAdaptiveStyles({
   cartLineTotal: {
     color: StoreColors.primary,
   },
-  checkoutFooter: {
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === "web" ? 88 : 8,
-    borderTopWidth: 1,
-    borderTopColor: StoreColors.line,
-    backgroundColor: StoreColors.surface,
-  },
-  discountRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  discountLabel: {
-    flex: 1,
-    color: StoreColors.ink,
-  },
   discountInput: {
     minWidth: 96,
     minHeight: 42,
@@ -1005,12 +1410,6 @@ const styles = createAdaptiveStyles({
     color: StoreColors.ink,
     textAlign: "right",
     fontSize: 15,
-  },
-  totalRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
   },
   summaryRow: {
     flexDirection: "row",
